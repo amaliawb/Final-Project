@@ -219,9 +219,15 @@ def describe(path):
 
     from_name = names_in_filename(name)
     control = bool(re.search(r"(^|[_\-\s])(nc|neg|negative|noprobes?|control|ctrl)([_\-\s.]|$)", name, re.I))
+    dyes = [dye_from_wavelength(em) or dye_from_name(cname) for cname, em in chans]
+    # Many .tif files do not say which dye each channel shows, so the gene names in the file name cannot be matched.
+    # If there is exactly one channel more than names, guess the usual order: DAPI first, then the dyes from short
+    # to long wavelength. The user is asked to check it (see "guessed").
+    guessed = not any(dyes) and len(from_name) == nc - 1 >= 1 and "405" not in from_name
+    if guessed:
+        dyes = ["405"] + sorted(from_name, key=int)
     channels, n_gene = [], 0
-    for i, (cname, em) in enumerate(chans):
-        dye = dye_from_wavelength(em) or dye_from_name(cname)
+    for i, ((cname, em), dye) in enumerate(zip(chans, dyes)):
         label = from_name.get(dye) or (cname.upper() if not dye else None)
         if (label in NUCLEAR) or (dye == "405" and label is None):
             role, label, color = "nuclei", "DAPI", "#3b6bff"
@@ -233,7 +239,7 @@ def describe(path):
             n_gene += 1
         channels.append(dict(index=i, name=cname, dye=dye, role=role, label=label, color=color))
     info = dict(path=path, file=name, size_mb=round(os.path.getsize(path) / 1e6), positions=npos, z=nz, height=h,
-                width=w, px=px, zstep=zstep, calibrated=calibrated, stage=stage, channels=channels,
+                width=w, px=px, zstep=zstep, calibrated=calibrated, guessed=guessed, stage=stage, channels=channels,
                 panel=Path(name).stem.split("_")[0] if not control else "Negative control", control=control, use=True)
     info["meta"] = _meta(info, extra, extra_channels)
     return info

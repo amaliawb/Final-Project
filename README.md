@@ -54,6 +54,7 @@ The app was written with Claude Code (an AI coding assistant) from the requests 
 
 18. A **check of the app for mistakes**, and a fix for each one found. See [What was fixed](#what-was-fixed-on-23-december) below.
 19. **Automatic tests** for the app. See [Tests](#tests) below.
+20. Use the **gene names from the file name for `.tif` files** too (an idea from Michal Azimov, who tested the app). A `.tif` file often does not say which dye is in which channel. If the file name has one name less than the file has channels, the first channel becomes DAPI and the names follow from short to long wavelength. A note asks the user to check it.
 
 ---
 
@@ -78,7 +79,7 @@ python server.py
 ### How to use it
 
 1. **Choose the folder** with your images (`.nd2`, `.tif` or `.tiff`) and press **Look for images**. You can also drop files on the page.
-2. **Check the setup.** The app reads the gene names from file names such as `slide1_s100a9-647_CSF3R-a594.nd2`. Tick **Negative control** for a slide without probes.
+2. **Check the setup.** The app reads the gene names from file names such as `slide1_s100a9-647_CSF3R-a594.nd2`. An `.nd2` file says which dye is in each channel. A `.tif` file often does not, so the app then guesses the usual order (DAPI first, then 488, 546, 594, 647) and asks you to check it. Tick **Negative control** for a slide without probes.
 3. **Read the microscope settings.** They appear below the files (see the next section).
 4. Press **Run the analysis**. The first run on 4 GB of images takes about 3 to 4 minutes.
 5. **Scroll through the steps.** Read the notes marked "Check".
@@ -257,7 +258,7 @@ The tests check the app on small **fake images** that are made when the tests st
 |---|---|
 | `tests/synthetic.py` | Makes the fake images, and runs the analysis once for all tests. |
 | `tests/test_params.py` | The settings: every setting has a default and an explanation, and wrong values from the website are corrected. |
-| `tests/test_reader.py` | Reading `.tif` files, the microscope settings, gene names from file names, and broken files. |
+| `tests/test_reader.py` | Reading `.tif` files, the microscope settings, gene names from file names (also for `.tif` files without dye information), and broken files. |
 | `tests/test_pipeline.py` | The analysis finds every nucleus, the right positive cells and the cells with both genes; the negative control has no positive cells; **Reload** runs only the steps that changed; mistakes in the file list are explained. |
 | `tests/test_figures.py` | Every figure and every layer of the zoom viewer can be drawn. |
 | `tests/test_server.py` | The website's requests: pictures, tables, the cell under the mouse, saving, uploads, and the mistakes in the table above. |
@@ -268,7 +269,7 @@ The tests check the app on small **fake images** that are made when the tests st
 python -m unittest discover -s tests -t tests
 ```
 
-Use the Python that has the app's libraries (for example `%LOCALAPPDATA%\HCR_FISH_app_env\venv\Scripts\python.exe` after the first start). The 79 tests take about 30 seconds. They write only to `tests/_work`, and delete it at the end.
+Use the Python that has the app's libraries (for example `%LOCALAPPDATA%\HCR_FISH_app_env\venv\Scripts\python.exe` after the first start). The 84 tests take about 30 seconds. They write only to `tests/_work`, and delete it at the end.
 
 ### What to be careful about
 

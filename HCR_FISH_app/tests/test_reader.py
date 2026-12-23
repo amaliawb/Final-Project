@@ -82,6 +82,42 @@ class TestDescribe(unittest.TestCase):
             reader.describe(path)
 
 
+class TestGeneNamesForTiff(unittest.TestCase):
+    """A .tif file often does not say which dye is in which channel. The names in the file name are then used in the usual order."""
+
+    def write(self, name, channels):
+        path = synthetic.WORK / "names" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tifffile.imwrite(path, np.zeros((2, channels, 16, 16), np.uint16), imagej=True, metadata={"axes": "ZCYX"})
+        return reader.describe(path)
+
+    def roles(self, f):
+        return [(c["role"], c["label"]) for c in f["channels"]]
+
+    def test_names_from_the_file_name(self):
+        f = self.write("slide1_ACTB-546_GAPDH-647.tif", 3)
+        self.assertTrue(f["guessed"])
+        self.assertEqual(self.roles(f), [("nuclei", "DAPI"), ("gene", "ACTB"), ("gene", "GAPDH")])
+
+    def test_order_of_the_names_in_the_file_name_does_not_matter(self):
+        f = self.write("slide1_GAPDH-647_ACTB-546.tif", 3)
+        self.assertEqual(self.roles(f), [("nuclei", "DAPI"), ("gene", "ACTB"), ("gene", "GAPDH")])
+
+    def test_many_colours_with_wga(self):
+        f = self.write("slide2_s100a9-647_CSF3R-a594_KRT13-546_WGA-488.tif", 5)
+        self.assertEqual(self.roles(f), [("nuclei", "DAPI"), ("membrane", "WGA"), ("gene", "KRT13"), ("gene", "CSF3R"), ("gene", "S100A9")])
+
+    def test_no_guess_if_the_number_of_names_does_not_fit(self):
+        for name, n in (("slide1_ACTB-546.tif", 3), ("slide1_ACTB-546_GAPDH-647.tif", 2), ("slide9_NC.tif", 3)):
+            f = self.write(name, n)
+            self.assertFalse(f["guessed"], name)
+            self.assertNotIn("ACTB", [c["label"] for c in f["channels"]], name)
+
+    def test_the_fake_images_need_no_manual_setup(self):
+        f = reader.describe(synthetic.make_folder(synthetic.WORK / "auto") / "slide1_ACTB-546_GAPDH-647.tif")
+        self.assertEqual(self.roles(f), self.roles(synthetic.as_user(reader.describe(f["path"]))))
+
+
 class TestScan(unittest.TestCase):
     def test_a_broken_file_does_not_stop_the_others(self):
         folder = synthetic.make_folder(synthetic.WORK / "scan")

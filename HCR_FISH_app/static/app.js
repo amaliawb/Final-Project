@@ -88,6 +88,7 @@ function drawFiles() {
       <label><input type="checkbox" data-k="control" ${f.control ? "checked" : ""}> Negative control</label>
     </div>
     ${f.calibrated ? "" : note(["warn", "This file does not say how big a pixel is. Type the correct pixel size, or all sizes in µm will be wrong."])}
+    ${f.guessed ? note(["warn", "This file does not say which dye is in which channel. The gene names come from the file name, in the usual order: the first channel is DAPI, then the dyes from short to long wavelength (488, 546, 594, 647). Please check that each channel has the right gene."]) : ""}
     <div class="channels">${f.channels.map((c, j) => `<div class="channel" data-c="${j}"><b>${esc(c.name)}</b>
       <div class="row"><select data-k="role" aria-label="What is in ${esc(c.name)}">${[["gene", "Gene"], ["nuclei", "Nuclei (DAPI)"], ["membrane", "Cell surface (WGA)"], ["ignore", "Do not use"]]
         .map(([v, t]) => `<option value="${v}" ${c.role === v ? "selected" : ""}>${t}</option>`).join("")}</select>
