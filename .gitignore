@@ -1,0 +1,13 @@
+# Microscope images are too big for GitHub (limit 100 MB per file)
+*.nd2
+*.tif
+*.tiff
+HCR_FISH_app/uploads/
+HCR_FISH_app/tests/_work/
+
+# Saved results stay on this computer
+HCR_FISH_app/results/
+
+# Made by Python by itself
+__pycache__/
+*.pyc
