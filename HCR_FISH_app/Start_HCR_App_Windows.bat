@@ -5,9 +5,13 @@ rem Starts the HCR FISH app. On a new computer it first installs Python and the 
 rem for this user only, in one folder: %LOCALAPPDATA%\HCR_FISH_app_env
 cd /d "%~dp0" 2>nul || pushd "%~dp0"
 
+rem A conda environment called "fish" (used while writing the app) is used only if it has all the libraries.
 set "PY=%USERPROFILE%\miniforge3\envs\fish\python.exe"
-if exist "%PY%" goto run
+if not exist "%PY%" goto own_env
+"%PY%" -c "import numpy, scipy, skimage, pandas, matplotlib, PIL, tornado, nd2, dask, tifffile, imagecodecs, openpyxl" >nul 2>nul
+if not errorlevel 1 goto run
 
+:own_env
 set "ENVDIR=%LOCALAPPDATA%\HCR_FISH_app_env"
 set "PY=%ENVDIR%\venv\Scripts\python.exe"
 rem installed.txt is a copy of the library list. It is written only after a successful setup.

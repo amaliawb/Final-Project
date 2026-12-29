@@ -20,7 +20,7 @@ const INTRO = {
 
 async function api(url, body, method) {
   const r = await fetch(url, body === undefined ? {} : { method: method || "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
-  const d = await r.json().catch(() => ({ error: "The app does not answer. Is the black window still open?" }));
+  const d = await r.json().catch(() => ({ error: "The app does not answer. Is the app's window (where it was started) still open?" }));
   if (!r.ok || d.error) throw new Error(d.error || "Something went wrong.");
   return d;
 }
@@ -28,7 +28,7 @@ function toast(text, ms = 9000) {
   const t = $("#toast"); t.textContent = text; t.hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms);
 }
-const oops = e => toast(e instanceof TypeError ? "The app does not answer. Is the black window still open?" : e.message);
+const oops = e => toast(e instanceof TypeError ? "The app does not answer. Is the app's window (where it was started) still open?" : e.message);
 const note = ([kind, text, fix]) => `<div class="note ${kind}"><b>${{ good: "Good:", warn: "Check:", bad: "Problem:", info: "Found:", alert: "Alert:" }[kind]}</b>${esc(text)}${
   fix ? `<br><button data-fix="${esc(JSON.stringify(fix))}">Try threshold ${fix.threshold} with ${fix.need} dots needed</button>` : ""}</div>`;
 function table(rows) {
@@ -53,7 +53,7 @@ async function browse(folder, input = "#folder", list = "#browser") {      // al
     box.onclick = e => {
       if (e.target.dataset.up !== undefined) go(d.parent);
       else if (e.target.dataset.drive) go(e.target.dataset.drive);
-      else if (e.target.dataset.f) go(d.folder.replace(/[\\/]$/, "") + "\\" + e.target.dataset.f);
+      else if (e.target.dataset.f) go(d.folder.replace(/[\\/]$/, "") + d.sep + e.target.dataset.f);   // "\" on Windows, "/" on a Mac or Linux
     };
   } catch (e) { box.hidden = true; oops(e); }
 }
@@ -380,7 +380,7 @@ function drawGuide() {
     try { OUT = localStorage.getItem("hcr_out") || OUT; } catch (e) { /* the app also works without it */ }
     if (/[\\/]app[\\/]results[\\/]?$/i.test(OUT)) setOut(SETUP.results);     // the app's own folder before it moved into HCR_FISH_app
     $("#folder").value = SETUP.folder; drawNav(); drawGuide();
-    if (SETUP.old !== false) $("#scanMsg").insertAdjacentHTML("beforebegin", note(["bad", "The app was updated, but the old version is still running. Close the black window, then start Start_HCR_App.bat again."]));
+    if (SETUP.old !== false) $("#scanMsg").insertAdjacentHTML("beforebegin", note(["bad", "The app was updated, but the old version is still running. Close the app's window, then start the app again (Start_HCR_App_Windows.bat on Windows, Start_HCR_App_Mac_Linux.command on a Mac or Linux)."]));
     $("#browseBtn").onclick = () => browse($("#folder").value);
     $("#scanBtn").onclick = () => scan();
     $("#folder").onkeydown = e => { if (e.key === "Enter") scan(); };

@@ -1,4 +1,5 @@
-"""The local web server of the HCR FISH app. Start it with Start_HCR_App.bat, or: python server.py"""
+"""The local web server of the HCR FISH app. Start it with Start_HCR_App_Windows.bat (Windows), Start_HCR_App_Mac_Linux.command (Mac, Linux),
+or: python server.py"""
 import asyncio
 import json
 import os
@@ -27,6 +28,21 @@ MIME = {"png": "image/png", "pdf": "application/pdf", "svg": "image/svg+xml"}
 WORK = ThreadPoolExecutor(2)
 STARTED = time.time()
 LOCK = threading.Lock()                         # only one calculation at a time
+EXAMPLE = "C:\\Users\\me\\Documents" if os.name == "nt" else str(Path.home() / "Documents")
+
+
+def drives():
+    """The places to start looking for a folder: the drives on Windows, the disks on a Mac or Linux computer."""
+    if os.name == "nt":
+        found = os.listdrives() if hasattr(os, "listdrives") else [f"{c}:\\" for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
+        return [d for d in found if os.path.isdir(d)]   # not a card reader or DVD drive without a disk in it
+    places = ["/", str(Path.home())]
+    for root in ("/Volumes", f"/media/{os.environ.get('USER', '')}", "/media", "/mnt"):   # USB disks and network drives
+        try:
+            places += sorted(str(p) for p in Path(root).iterdir() if p.is_dir() and str(p) not in places)
+        except OSError:                         # integrity: this kind of folder does not exist on this system
+            pass
+    return list(dict.fromkeys(places))
 
 
 class App:
@@ -223,7 +239,7 @@ class App:
         now = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
         base = Path(chosen) if chosen else HERE / "results"
         if not base.is_absolute():
-            raise UserError("Please give the full folder, for example C:\\Users\\me\\Documents, or use Browse.")
+            raise UserError(f"Please give the full folder, for example {EXAMPLE}, or use Browse.")
         if base != HERE / "results" and not base.is_dir() and not base.parent.is_dir():
             raise UserError("This folder does not exist. Check the spelling, or use Browse.")
         return base / (now if base == HERE / "results" else f"HCR_results_{now}")
@@ -311,7 +327,7 @@ class Browse(Base):
         except OSError:
             return self.fail("This folder cannot be opened.")
         self.send(dict(folder=str(here), parent=str(here.parent) if here.parent != here else None, folders=subs, images=images,
-                       drives=os.listdrives() if hasattr(os, "listdrives") else []))
+                       sep=os.sep, drives=drives()))
 
 
 class Scan(Base):
@@ -495,17 +511,42 @@ def make_app():
         (r"/static/(.*)", tornado.web.StaticFileHandler, dict(path=str(HERE / "static")))])
 
 
+def is_this_app(port):
+    """True if the HCR FISH app already answers on this port (and not some other program)."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/setup", timeout=3) as r:
+            return "steps" in json.loads(r.read())
+    except (OSError, ValueError):               # integrity: no answer, or not this app: the port belongs to another program
+        return False
+
+
+def listen(app, first=PORT, tries=20):
+    """Start on the first free port. Returns (port, already running)."""
+    for port in range(first, first + tries):
+        try:
+            app.listen(port, "127.0.0.1")
+            return port, False
+        except OSError:
+            if is_this_app(port):
+                return port, True
+            print(f"  Port {port} is used by another program. Trying {port + 1}.")
+    raise SystemExit(f"Ports {first} to {first + tries - 1} are all in use. Close some programs, or start with another port: "
+                     f"set the environment variable HCR_PORT, for example HCR_PORT=9000.")
+
+
 async def main():
     app = make_app()
-    url = f"http://127.0.0.1:{PORT}"
-    try:
-        app.listen(PORT, "127.0.0.1")
-    except OSError:
-        print("The app is already running. Opening it in your browser.")
-        webbrowser.open(url)
+    port, running = listen(app)
+    url = f"http://127.0.0.1:{port}"
+    browser = "--no-browser" not in sys.argv
+    if running:
+        print(f"The app is already running at {url}." + (" Opening it in your browser." if browser else ""))
+        if browser:
+            webbrowser.open(url)
         return
     print(f"\n  The HCR FISH app is running at {url}\n  Keep this window open while you work. Close it to stop the app.\n")
-    if "--no-browser" not in sys.argv:
+    if browser:
         webbrowser.open(url)
     await asyncio.Event().wait()
 

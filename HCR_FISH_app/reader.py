@@ -2,6 +2,7 @@
 import hashlib
 import os
 import re
+import sys
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -11,7 +12,22 @@ import numpy as np
 import tifffile
 
 EXT = (".nd2", ".tif", ".tiff")
-CACHE = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "HCR_FISH_app_cache"
+
+
+def cache_folder():
+    """Where copies of the images are kept for a fast reload: the usual place for such files on each system."""
+    if os.environ.get("LOCALAPPDATA"):                                   # Windows
+        base = Path(os.environ["LOCALAPPDATA"])
+    elif sys.platform == "darwin":                                       # Mac
+        base = Path.home() / "Library" / "Caches"
+    elif os.environ.get("XDG_CACHE_HOME") or Path.home().is_dir():       # Linux
+        base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    else:                                                                # integrity: no home folder (rare); the cache is only a speed-up
+        base = Path(tempfile.gettempdir())
+    return base / "HCR_FISH_app_cache"
+
+
+CACHE = cache_folder()
 CACHE_MAX_GB = 12
 MEMBRANE = {"WGA", "CONA", "PHALLOIDIN", "ACTIN", "CD45", "MEMBRANE"}
 NUCLEAR = {"DAPI", "HOECHST", "DRAQ5", "NUCLEI"}

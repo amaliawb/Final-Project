@@ -2,79 +2,70 @@
 
 A small website that runs on your own computer. It takes microscope images of HCR FISH on urine cells and shows which cells express which genes.
 
-The app was written with Claude Code (an AI coding assistant) from the requests below. The app is in the folder [`HCR_FISH_app`](HCR_FISH_app).
+I built this app with Claude Code (an AI coding assistant): I described what the app had to do and each change I wanted, and Claude wrote the code. The app is in the folder [`HCR_FISH_app`](HCR_FISH_app).
+
+- [Part 1: The app](#part-1-the-app)
+- [Part 2: Changes and bug fixes](#part-2-changes-and-bug-fixes)
 
 ---
 
-## Part 1: What I asked for
+## Part 1: The app
 
-**The problem.** In HCR FISH, every RNA molecule of a gene is seen as a small glowing dot under the microscope. The raw files are hard to read: each slide is several images, each image has many depth slices, and the dots lie on top of blurry glow. I wanted an app that turns these files into clear pictures and numbers.
+### Why I made it
 
-**What the app had to do:**
+In HCR FISH, every RNA molecule of a gene is seen as a small glowing dot under the microscope. The raw files are hard to read: each slide is several images, each image has many depth slices, and the dots lie on top of blurry glow. The app turns these files into clear pictures and numbers.
 
-1. **Stitch** the images of a slide into one picture, if they overlap.
-2. Find the **best range of Z-slices**, and flatten the image in that range (a Z-projection).
-3. Apply a **LoG filter**, so that real dots can be seen.
-4. Make **figures** that explain the results, and a **final HCR image for each panel** that shows which cells express the genes, and whether the genes are in the same cell or in separate cells.
+### What it does
 
-**How it had to work:**
+1. **Stitches** the images of a slide into one picture, if they overlap.
+2. Finds the **best range of Z-slices**, and flattens the image in that range (a Z-projection).
+3. Finds the **nuclei** and draws a cell around each one.
+4. Applies a **LoG filter**, so that real dots can be seen and counted.
+5. Counts the dots of each gene in each cell, and shows whether the genes are in the **same cell or in separate cells**.
+6. Makes **figures** that explain the results, and a **final HCR image for each panel**.
 
-- Be able to **export figures** as images.
-- Explain every **parameter**, and say which ones are thresholds.
-- Run first with **default settings**. Then show the settings next to the images, explain what changing them does, and allow the images to be **reloaded**.
-- Be **easy for beginners**, with an explanation at each step.
-- Have a **light blue** design with drawings of FISH and HCR.
-
-**Changes and additions I asked for later, in order:**
-
-*15 December 2026*
-
-1. An option for a **scale bar** on the pictures after the Z-projection and after the LoG filter.
-2. An **optional** tool for spots with **two fluorophores** (for example green on top of red, which looks yellow). It finds these spots and moves one colour a little, so that both dots can be seen. It is off unless the user switches it on.
-3. A way to **choose which channels** to look at, and leave out the others.
-4. A start file that does the **setup by itself**, so that the app can run on other computers.
-5. A **microscope settings** section at the start, such as the number of Z-slices and the length of the Z-stack in µm.
-6. Better choices for **different cell types**. Urine has small immune cells and large epithelial cells, so I asked what the smallest nucleus should be, how to set the cell size around the nucleus, and how many dots make a cell positive (based on published research).
-7. **Sharper figures**, because the first ones were a little blurry.
-8. A way to **change the background threshold**, because I could see many KRT13 dots in slide 2 that the app treated as background.
-9. An option to **ignore the edges of bright blobs**, and an **alert** if the app treats most dots as background. The app must test several thresholds itself.
-10. One button that **reloads all results** after a setting is changed, not only the step it belongs to.
-11. A correction: **do not compare the 546 (TMR) channel of slide 1 and slide 2**. UPK1B in slide 1 has the same dye as KRT13 in slide 2, so slide 1 is not a control for KRT13.
-12. Use the number of **Z-slices** a dot spans to tell real dots from false ones. I then changed this request: do not use it as a rule, only **report the number of dots and their Z-range** after the analysis.
-13. A **check of the whole app** and of all the settings I asked for.
-
-*16 December 2026*
-
-14. Pictures of the **areas where cells express more than one gene**, and **close-ups** of these cells with each gene in its own colour.
-15. An option to **choose the folder** for the saved results, by browsing the folders of the computer.
-16. **No test results in my results folder.** It may hold only what I saved myself.
-17. The **Z-slice gap** between the dots of two genes in the same cell, next to the number of cells that have both. Two cells can lie on top of each other, and their dots would then look as if they were in one cell.
-
-*23 December 2026*
-
-18. A **check of the app for mistakes**, and a fix for each one found. See [What was fixed](#what-was-fixed-on-23-december) below.
-19. **Automatic tests** for the app. See [Tests](#tests) below.
-20. Use the **gene names from the file name for `.tif` files** too (an idea from Michal Azimov, who tested the app). A `.tif` file often does not say which dye is in which channel. If the file name has one name less than the file has channels, the first channel becomes DAPI and the names follow from short to long wavelength. A note asks the user to check it.
-
----
-
-## Part 2: The app
+Every setting is explained next to the picture it changes, and the settings that are thresholds are marked. The app first runs with default settings; after a change, one button reloads all results. Each step has a short explanation for beginners. Figures, tables (Excel) and settings can be saved.
 
 The microscope images are not in this repository, because each one is larger than GitHub allows (100 MB). Choose your own images in step 1.
 
+### What is in this project folder
+
+Everything the app needs to run is in the folder `HCR_FISH_app`: the code, the website, the start files, the list of libraries and the tests. This keeps the app apart from the project's other files and from the large image files, and the folder can be copied to another computer on its own.
+
+| File or folder | What it is |
+|---|---|
+| `HCR_FISH_app/` | The app (see [How the code is organised](#how-the-code-is-organised)). |
+| `README.md` | This description. |
+| `.gitignore` | The files that are never uploaded to GitHub: images (`.nd2`, `.tif`, `.tiff`), saved results, dropped files and test leftovers. |
+| `.gitattributes` | Keeps Windows line endings in the `.bat` start file and Linux line endings in the `.command` start file, so that both work after a download from GitHub. |
+| `*.nd2` | My microscope images, if they are kept next to the app. They stay on my computer only (see `.gitignore`). |
+
 ### How to start it
 
-1. Double-click **`HCR_FISH_app/Start_HCR_App.bat`**. A black window opens, and then the website opens in your browser.
-2. Keep the black window open while you work. Close it to stop the app.
+| Computer | What to do |
+|---|---|
+| **Windows** | Double-click **`HCR_FISH_app/Start_HCR_App_Windows.bat`**. |
+| **Mac** | Double-click **`HCR_FISH_app/Start_HCR_App_Mac_Linux.command`**. If the Mac says it cannot open a file from an unknown developer, right-click the file, choose *Open*, then *Open* again. This is needed only once. |
+| **Linux** | Open a terminal in the `HCR_FISH_app` folder and run `sh Start_HCR_App_Mac_Linux.command`. |
 
-**On a new computer** (Windows, 64-bit), the same file does the setup by itself. The first start needs the internet and takes about 5 minutes. It downloads Python and the libraries into one folder, `%LOCALAPPDATA%\HCR_FISH_app_env` (about 450 MB), for this user only. No administrator rights are needed. To remove it, delete that folder. Later starts skip the setup.
+A window with text opens, and then the website opens in your browser. Keep that window open while you work. Close it to stop the app.
 
-**Without the `.bat` file** (for example on a Mac, not tested), install Python 3.12, open a terminal in the `HCR_FISH_app` folder, and run:
+**On a new computer** the same file does the setup by itself. The first start needs the internet and takes about 5 minutes. It downloads Python 3.12 and the libraries into one folder, for this user only. No administrator rights are needed. Later starts skip the setup. To remove everything, delete the folder:
+
+| Computer | Setup folder (about 450 MB) | Fast copies of recent images (up to 12 GB) |
+|---|---|---|
+| Windows | `%LOCALAPPDATA%\HCR_FISH_app_env` | `%LOCALAPPDATA%\HCR_FISH_app_cache` |
+| Mac | `~/Library/Application Support/HCR_FISH_app_env` | `~/Library/Caches/HCR_FISH_app_cache` |
+| Linux | `~/.local/share/HCR_FISH_app_env` | `~/.cache/HCR_FISH_app_cache` |
+
+**With your own Python** (3.12), open a terminal in the `HCR_FISH_app` folder and run:
 
 ```
 pip install -r requirements.txt
 python server.py
 ```
+
+The app uses port 8765 (the address `http://127.0.0.1:8765`). If another program already uses it, the app takes the next free port and prints the address. To choose a port yourself, set the environment variable `HCR_PORT`. The app is only reachable from your own computer.
 
 ### How to use it
 
@@ -211,7 +202,9 @@ All files are in the folder `HCR_FISH_app`.
 | `pipeline.py` | The analysis (steps 1 to 5). The class `Project` has one method for each step. |
 | `figures.py` | Draws all figures (class `Painter`). |
 | `params.py` | The list of settings, with defaults and explanations. The website uses this list too. |
-| `Start_HCR_App.bat` | Starts the app, and installs what it needs the first time. |
+| `Start_HCR_App_Windows.bat` | Starts the app on Windows, and installs what it needs the first time. |
+| `Start_HCR_App_Mac_Linux.command` | The same for a Mac or Linux computer. |
+| `requirements.txt` | The libraries the app needs, each with a fixed version, so that every computer gets the same ones. |
 | `static/` | The website: `index.html` (content), `style.css` (design), `app.js` (buttons and viewer). |
 | `tests/` | The automatic tests (see [Tests](#tests)). |
 | `results/` | Your saved results, one folder for each time you save. Created when you first save. |
@@ -236,20 +229,6 @@ image files -> reader.py -> pipeline.py -> figures.py -> server.py -> website
 
 **Libraries:** `nd2` and `tifffile` (read images), `numpy`, `scipy` and `scikit-image` (image analysis), `pandas` and `openpyxl` (tables and Excel), `matplotlib` and `pillow` (figures), `tornado` (web server).
 
-### What was fixed on 23 December
-
-A check of the code found these mistakes. Each one is now fixed, and a test makes sure it stays fixed.
-
-| Problem | What happens now |
-|---|---|
-| A figure that was still being drawn when **Reload all results** finished could be shown with the new results, although it belonged to the old ones. | Such a figure is thrown away, and the new one is drawn. |
-| Asking the zoom viewer for an area or a colour that does not exist stopped the request with an error. | The server answers "This layer does not exist any more". |
-| Moving the mouse outside the picture could send an impossible position to the server and cause an error. | The server answers "no cell here". |
-| Pressing **Save all results** while the app was still working saved nothing, and showed the wrong message "The app does not answer. Is the black window still open?". | A message asks you to wait, then save again. |
-| A refused upload (a file that is not an image) caused an error inside the server. | The file is refused cleanly. |
-| A dot threshold of "infinity" or "nan" was accepted. | Only real, positive numbers are accepted. Anything else keeps the automatic threshold. |
-| The overexposure warning in the threshold alert assumed a 16-bit camera (highest value 65535). A 12-bit camera stops at 4095, so its overexposed pixels were never noticed. | The app uses the highest value of the camera that took the image. |
-
 ### Tests
 
 The tests check the app on small **fake images** that are made when the tests start, so no real image files are needed. Each fake slide has 16 nuclei. 10 cells have dots of gene ACTB, 8 have dots of GAPDH, and 4 have both. A fake negative control has the same nuclei, but no dots. Because the right answer is known, the tests can check that the app finds it.
@@ -261,7 +240,8 @@ The tests check the app on small **fake images** that are made when the tests st
 | `tests/test_reader.py` | Reading `.tif` files, the microscope settings, gene names from file names (also for `.tif` files without dye information), and broken files. |
 | `tests/test_pipeline.py` | The analysis finds every nucleus, the right positive cells and the cells with both genes; the negative control has no positive cells; **Reload** runs only the steps that changed; mistakes in the file list are explained. |
 | `tests/test_figures.py` | Every figure and every layer of the zoom viewer can be drawn. |
-| `tests/test_server.py` | The website's requests: pictures, tables, the cell under the mouse, saving, uploads, and the mistakes in the table above. |
+| `tests/test_server.py` | The website's requests: pictures, tables, the cell under the mouse, saving, uploads, and the mistakes fixed in Part 2. |
+| `tests/test_portable.py` | Running on other computers: both start files check every library the code uses, the libraries have fixed versions, the start files have the right line endings for their system, the cache folder of Windows, Mac and Linux, the folder picker, and the choice of a free port. |
 
 **To run the tests**, open a terminal in the `HCR_FISH_app` folder and run:
 
@@ -269,7 +249,7 @@ The tests check the app on small **fake images** that are made when the tests st
 python -m unittest discover -s tests -t tests
 ```
 
-Use the Python that has the app's libraries (for example `%LOCALAPPDATA%\HCR_FISH_app_env\venv\Scripts\python.exe` after the first start). The 84 tests take about 30 seconds. They write only to `tests/_work`, and delete it at the end.
+Use the Python that has the app's libraries (after the first start: `%LOCALAPPDATA%\HCR_FISH_app_env\venv\Scripts\python.exe` on Windows, or `venv/bin/python` in the setup folder on a Mac or Linux). The 104 tests take about 35 seconds. They write only to `tests/_work`, and delete it at the end.
 
 ### What to be careful about
 
@@ -283,11 +263,76 @@ Use the Python that has the app's libraries (for example `%LOCALAPPDATA%\HCR_FIS
 
 | Problem | What to do |
 |---|---|
-| "The setup did not finish" | Check the internet connection and double-click the file again. Some work computers block downloads; then ask IT support. |
+| "The setup did not finish" | Check the internet connection and start the file again. Some work computers block downloads; then ask IT support. |
 | Windows warns about the file | Windows can show a warning for files on a network drive. Choose *Run* if you trust the source of the file. |
-| The page says the app does not answer | The black window was closed. Start the app again. |
+| A Mac does not open the `.command` file | Right-click it and choose *Open*. If it says it has no permission, open a terminal in the `HCR_FISH_app` folder and run `sh Start_HCR_App_Mac_Linux.command`. |
+| The page says the app does not answer | The app's window was closed. Start the app again. |
+| "Port ... is used by another program" | Nothing to do: the app takes the next free port and prints its address. |
 | No nuclei channel | Choose *Nuclei (DAPI)* for one channel of every file. |
 | Images are not merged | They may not overlap. If they do, lower *Minimum match to merge*. |
 | Too many or too few circles in step 4 | Change the *Dot threshold* of that gene and reload. |
 | A red alert in step 4 | Look at the dots in the picture first. If real dots have no circle, press the button in the alert, or switch on *Ignore the edges of bright blobs*. |
-| The disk is getting full | The app keeps a fast copy of recent images (about 12 GB) in `%LOCALAPPDATA%\HCR_FISH_app_cache`. You can delete that folder when the app is closed. |
+| The disk is getting full | Delete the folder of fast image copies (see [How to start it](#how-to-start-it)) when the app is closed. The app makes it again when needed. |
+
+---
+
+## Part 2: Changes and bug fixes
+
+These are the changes I made to the app after the first version, in order.
+
+### 15 December 2026
+
+1. An option for a **scale bar** on the pictures after the Z-projection and after the LoG filter.
+2. An **optional** tool for spots with **two fluorophores** (for example green on top of red, which looks yellow). It finds these spots and moves one colour a little, so that both dots can be seen. It is off unless it is switched on.
+3. A way to **choose which channels** to look at, and leave out the others.
+4. A start file that does the **setup by itself**, so that the app can run on other computers.
+5. A **microscope settings** section at the start, such as the number of Z-slices and the length of the Z-stack in µm.
+6. Better defaults for **different cell types**. Urine has small immune cells and large epithelial cells, so the smallest nucleus, the cell size around the nucleus and the number of dots that make a cell positive were set from published research.
+7. **Sharper figures**, because the first ones were a little blurry.
+8. A way to **change the background threshold**, because many KRT13 dots in slide 2 were treated as background.
+9. An option to **ignore the edges of bright blobs**, and an **alert** if the app treats most dots as background. The app tests several thresholds itself.
+10. One button that **reloads all results** after a setting is changed, not only the step it belongs to.
+11. **The 546 (TMR) channel of slide 1 and slide 2 is no longer compared.** UPK1B in slide 1 has the same dye as KRT13 in slide 2, so slide 1 is not a control for KRT13.
+12. A report of the number of **Z-slices** each dot spans, and of the dots' Z-range, after the analysis. At first this was a rule to tell real dots from false ones; it is now only information, because on the test slides real dots and specks in the control were equally tall.
+
+### 16 December 2026
+
+13. Pictures of the **areas where cells express more than one gene**, and **close-ups** of these cells with each gene in its own colour.
+14. An option to **choose the folder** for the saved results, by browsing the folders of the computer.
+15. **No test results in the results folder.** It holds only what was saved by the user.
+16. The **Z-slice gap** between the dots of two genes in the same cell, next to the number of cells that have both. Two cells can lie on top of each other, and their dots would then look as if they were in one cell.
+
+### 23 December 2026
+
+17. **Automatic tests** for the app, on fake images whose answer is known (see [Tests](#tests)).
+18. The **gene names from the file name are used for `.tif` files** too (an idea from Michal Azimov, who tested the app). A `.tif` file often does not say which dye is in which channel. If the file name has one name less than the file has channels, the first channel becomes DAPI and the names follow from short to long wavelength. A note asks the user to check it.
+
+**Bugs fixed.** Each one now has a test that makes sure it stays fixed.
+
+| Problem | What happens now |
+|---|---|
+| A figure that was still being drawn when **Reload all results** finished could be shown with the new results, although it belonged to the old ones. | Such a figure is thrown away, and the new one is drawn. |
+| Asking the zoom viewer for an area or a colour that does not exist stopped the request with an error. | The server answers "This layer does not exist any more". |
+| Moving the mouse outside the picture could send an impossible position to the server and cause an error. | The server answers "no cell here". |
+| Pressing **Save all results** while the app was still working saved nothing, and showed the wrong message "The app does not answer". | A message asks you to wait, then save again. |
+| A refused upload (a file that is not an image) caused an error inside the server. | The file is refused cleanly. |
+| A dot threshold of "infinity" or "nan" was accepted. | Only real, positive numbers are accepted. Anything else keeps the automatic threshold. |
+| The overexposure warning in the threshold alert assumed a 16-bit camera (highest value 65535). A 12-bit camera stops at 4095, so its overexposed pixels were never noticed. | The app uses the highest value of the camera that took the image. |
+
+### 29 December 2026
+
+19. The app now **runs on Mac and Linux** too, not only on Windows. The new start file `Start_HCR_App_Mac_Linux.command` does the same setup as the Windows one, for Intel and Apple Silicon Macs and for Linux. All libraries in `requirements.txt` have ready-made versions for these computers with Python 3.12.
+20. The **start files say in their name which computer they are for**: `Start_HCR_App_Windows.bat` and `Start_HCR_App_Mac_Linux.command`.
+21. If **another program uses the app's port**, the app now takes the next free port. Before, it said "The app is already running" and opened the other program in the browser. It still recognises when the app itself is already running, and then opens it.
+22. **Cache folder for each system:** the fast copies of the images are kept where each system expects such files (see [How to start it](#how-to-start-it)).
+23. The **Windows start file checks the libraries** before it uses a Python environment that was already on the computer, and installs its own if any library is missing.
+24. **More tests** for running on other computers (`tests/test_portable.py`), 104 tests in all.
+
+**Bugs fixed.**
+
+| Problem | What happens now |
+|---|---|
+| The folder picker joined folder names with `\`, which only works on Windows. On a Mac or Linux computer, clicking a folder opened a folder that does not exist. | The picker uses the separator of the computer it runs on. |
+| The Windows start file could get Linux line endings when the project was downloaded from GitHub as a ZIP, or copied with git on another system. Windows then runs `.bat` files wrongly. | A `.gitattributes` file keeps Windows line endings for the `.bat` file and Linux line endings for the `.command` file. |
+| The list of drives in the folder picker showed drives without a disk (such as an empty card reader), which could not be opened. | Only drives that can be opened are shown. On a Mac or Linux computer the picker shows the main disk, the home folder and USB or network disks. |
+| Messages gave a Windows folder (`C:\Users\me\Documents`) as an example, and spoke of "the black window" and the `.bat` file. | The messages fit the computer the app runs on. |

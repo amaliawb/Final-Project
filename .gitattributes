@@ -1,0 +1,11 @@
+# Keep the right line endings for each system, also in the ZIP that GitHub makes ("Code > Download ZIP").
+# Windows runs .bat files wrongly with Linux line endings; Mac and Linux cannot run scripts with Windows line endings.
+* text=auto
+*.bat text eol=crlf
+*.command text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.nd2 binary
+*.tif binary
+*.tiff binary
+*.png binary
