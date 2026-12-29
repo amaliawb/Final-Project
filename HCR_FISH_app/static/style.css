@@ -57,8 +57,6 @@ button:disabled { opacity: .5; cursor: default; }
 .row.end { justify-content: flex-end; align-items: center; margin-top: 1rem; }
 .grow { flex: 1; min-width: 15rem; }
 .link { color: var(--blue-dark); text-decoration: underline; cursor: pointer; }
-.browser { margin-top: .75rem; border: 1px solid var(--line); border-radius: 12px; padding: .75rem; max-height: 260px; overflow: auto; }
-.browser button { margin: .15rem; padding: .25rem .7rem; }
 .drop { display: flex; align-items: center; gap: 1rem; margin: 1rem 0; padding: .8rem 1rem; border: 2px dashed #a9d3ee; border-radius: 14px; background: #f5fbff; color: var(--soft); }
 .drop.over { background: var(--sky2); }
 .drop svg { width: 62px; height: 38px; flex: none; }
@@ -121,7 +119,6 @@ summary { cursor: pointer; color: var(--blue-dark); font-weight: 600; }
 .export .where { display: flex; align-items: flex-end; gap: .6rem; flex-wrap: wrap; flex-basis: 100%; }
 .export .where .grow { min-width: 260px; }
 .export .hint { margin: 0; }
-.export .browser { flex-basis: 100%; margin-top: 0; background: #fff; }
 
 .stack.pixels img { image-rendering: pixelated; }
 

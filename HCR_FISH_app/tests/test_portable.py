@@ -1,18 +1,16 @@
 """The app on other computers: Windows, Mac and Linux, and a computer where the app's port is already taken.
 
 These tests check the parts that differ between systems: the start files, the library list, the cache folder,
-the folder picker and the choice of port.
+the example folder in messages and the choice of port.
 """
 import ast
 import asyncio
-import json
 import os
 import re
 import sys
 import unittest
 from pathlib import Path
 from unittest import mock
-from urllib.parse import quote
 
 from tornado.testing import AsyncHTTPTestCase, gen_test
 
@@ -154,22 +152,6 @@ class TestOnThisComputer(AsyncHTTPTestCase):
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
         self.assertFalse(await asyncio.get_running_loop().run_in_executor(None, server.is_this_app, port))
-
-    def test_browse_opens_a_subfolder_with_this_systems_separator(self):
-        top = synthetic.WORK / "pick"
-        (top / "sub folder").mkdir(parents=True, exist_ok=True)
-        d = json.loads(self.fetch("/api/browse?folder=" + quote(str(top))).body)
-        self.assertEqual(d["sep"], os.sep)
-        self.assertEqual(d["folders"], ["sub folder"])
-        # the page joins the folder names like this (app.js, browse)
-        sub = json.loads(self.fetch("/api/browse?folder=" + quote(d["folder"].rstrip("\\/") + d["sep"] + "sub folder")).body)
-        self.assertEqual(Path(sub["folder"]), top / "sub folder")
-
-    def test_drives_exist(self):
-        places = server.drives()
-        self.assertTrue(places)
-        for p in places:
-            self.assertTrue(Path(p).is_dir(), p)
 
     def test_example_folder_suits_this_system(self):
         with self.assertRaises(server.UserError) as e:

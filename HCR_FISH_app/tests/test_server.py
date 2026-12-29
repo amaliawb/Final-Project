@@ -57,12 +57,6 @@ class TestPages(ServerTest):
         r = self.get("/api/status", headers={"Origin": "http://evil.example"})
         self.assertEqual(r.code, 403)
 
-    def test_browse_folders(self):
-        d = self.json(self.get("/api/browse?folder=" + str(synthetic.make_folder(synthetic.WORK / "browse"))))
-        self.assertEqual(d["images"], 2)
-        r = self.get("/api/browse?folder=" + str(synthetic.WORK / "does not exist"))
-        self.assertEqual(r.code, 400)
-
     def test_scan(self):
         folder = synthetic.make_folder(synthetic.WORK / "scan_server")
         d = self.json(self.post("/api/scan", dict(folder=str(folder))))

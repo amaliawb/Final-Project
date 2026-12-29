@@ -304,42 +304,52 @@ def load(info, progress=lambda done, text: None):
     _prune()
     tmp = CACHE / f"{key}.part"
     shape = (info["positions"], info["z"], len(info["channels"]), info["height"], info["width"])
-    if path.lower().endswith(".nd2"):
-        with nd2.ND2File(path) as f:
-            lazy = f.to_dask()
-            order = [a for a in f.sizes if a in "PZCYX"]
-            keep = tuple(slice(None) if a in "PZCYX" else 0 for a in f.sizes)
-            lazy = lazy[keep]
-            for a in "PZC":
-                if a not in order:
-                    lazy, order = lazy[None], [a] + order
-            lazy = lazy.transpose([order.index(a) for a in "PZCYX"])
-            out = np.lib.format.open_memmap(tmp, "w+", dtype=f.dtype, shape=shape)
-            for p in range(shape[0]):
-                for z in range(shape[1]):
-                    out[p, z] = np.asarray(lazy[p, z])
-                    progress((p * shape[1] + z + 1) / (shape[0] * shape[1]),
-                             f"Reading {info['file']}, image {p + 1} of {shape[0]}")
-    else:
-        with tifffile.TiffFile(path) as t:
-            series = [s for s in t.series if s.axes.replace("S", "").endswith("YX")]
-            out, at = None, 0
-            for s in series:
-                npos, nz, nc, h, w, other = _split(s.axes, s.shape)
-                a, axes = s.asarray(), s.axes
-                if "T" in axes:
-                    a, axes = a.squeeze(axes.index("T")), axes.replace("T", "")
-                for x in "ZC":
-                    if x not in axes:
-                        a, axes = a[None], x + axes
-                a = a.transpose([axes.index(x) for x in other] + [axes.index(x) for x in "ZCYX"])
-                a = a.reshape(npos, nz, nc, h, w)
-                if out is None:
-                    out = np.lib.format.open_memmap(tmp, "w+", dtype=a.dtype, shape=shape)
-                out[at:at + npos] = a
-                at += npos
-                progress(at / shape[0], f"Reading {info['file']}")
-    out.flush()
-    del out
+    out = None
+    try:
+        if path.lower().endswith(".nd2"):
+            with nd2.ND2File(path) as f:
+                lazy = f.to_dask()
+                order = [a for a in f.sizes if a in "PZCYX"]
+                keep = tuple(slice(None) if a in "PZCYX" else 0 for a in f.sizes)
+                lazy = lazy[keep]
+                for a in "PZC":
+                    if a not in order:
+                        lazy, order = lazy[None], [a] + order
+                lazy = lazy.transpose([order.index(a) for a in "PZCYX"])
+                out = np.lib.format.open_memmap(tmp, "w+", dtype=f.dtype, shape=shape)
+                for p in range(shape[0]):
+                    for z in range(shape[1]):
+                        out[p, z] = np.asarray(lazy[p, z])
+                        progress((p * shape[1] + z + 1) / (shape[0] * shape[1]),
+                                 f"Reading {info['file']}, image {p + 1} of {shape[0]}")
+        else:
+            with tifffile.TiffFile(path) as t:
+                series = [s for s in t.series if s.axes.replace("S", "").endswith("YX")]
+                out, at = None, 0
+                for s in series:
+                    npos, nz, nc, h, w, other = _split(s.axes, s.shape)
+                    a, axes = s.asarray(), s.axes
+                    if "T" in axes:
+                        a, axes = a.squeeze(axes.index("T")), axes.replace("T", "")
+                    for x in "ZC":
+                        if x not in axes:
+                            a, axes = a[None], x + axes
+                    a = a.transpose([axes.index(x) for x in other] + [axes.index(x) for x in "ZCYX"])
+                    a = a.reshape(npos, nz, nc, h, w)
+                    if out is None:
+                        out = np.lib.format.open_memmap(tmp, "w+", dtype=a.dtype, shape=shape)
+                    out[at:at + npos] = a
+                    at += npos
+                    progress(at / shape[0], f"Reading {info['file']}")
+        out.flush()
+        del out
+    except BaseException:
+        # integrity: reading stopped halfway (Stop button or an error). The unfinished copy is deleted, never used.
+        out = None                              # closes the file, so that Windows allows deleting it
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:                         # still open somewhere: the next read of this file overwrites it
+            print(f"  Could not delete the unfinished copy {tmp}; it will be overwritten next time.")
+        raise
     os.replace(tmp, local)
     return np.load(local, mmap_mode="r")

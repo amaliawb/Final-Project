@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -31,18 +32,8 @@ LOCK = threading.Lock()                         # only one calculation at a time
 EXAMPLE = "C:\\Users\\me\\Documents" if os.name == "nt" else str(Path.home() / "Documents")
 
 
-def drives():
-    """The places to start looking for a folder: the drives on Windows, the disks on a Mac or Linux computer."""
-    if os.name == "nt":
-        found = os.listdrives() if hasattr(os, "listdrives") else [f"{c}:\\" for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
-        return [d for d in found if os.path.isdir(d)]   # not a card reader or DVD drive without a disk in it
-    places = ["/", str(Path.home())]
-    for root in ("/Volumes", f"/media/{os.environ.get('USER', '')}", "/media", "/mnt"):   # USB disks and network drives
-        try:
-            places += sorted(str(p) for p in Path(root).iterdir() if p.is_dir() and str(p) not in places)
-        except OSError:                         # integrity: this kind of folder does not exist on this system
-            pass
-    return list(dict.fromkeys(places))
+class Stopped(BaseException):
+    """Raised inside the analysis when the user presses Stop. A BaseException, so that no `except Exception` swallows it."""
 
 
 class App:
@@ -53,9 +44,12 @@ class App:
         self.ready = False
         self.job = dict(running=False, progress=0.0, text="", error=None)
         self.images = {}                        # finished pictures of the current version
+        self.stop = threading.Event()           # set by the Stop button
 
     def run(self, files, raw):
         def progress(x, text):
+            if self.stop.is_set():              # every progress report is a safe point to stop
+                raise Stopped
             self.job.update(progress=round(float(x), 3), text=text)
         with LOCK:
             try:
@@ -72,6 +66,10 @@ class App:
                 self.version += 1
                 self.ready = True
                 self.job.update(error=None)
+            except Stopped:
+                # integrity: stopped by the user. No results are shown: a step that was stopped halfway runs again next time.
+                print("  The analysis was stopped by the user.")
+                self.job.update(error=None, stopped=True, text="Stopped")
             except UserError as e:
                 self.job.update(error=str(e))
             except MemoryError:
@@ -317,17 +315,45 @@ class Setup(Base):
         self.send(dict(old=old, meta=reader.META, folder=str(HERE.parent.parent), results=str(HERE / "results"), steps=params.STEPS, params=params.PARAMS))
 
 
-class Browse(Base):
-    def get(self):
-        folder = self.get_argument("folder", "")
+# The computer's own folder window. It runs as a small separate program, because a Mac allows windows only in the
+# main thread of a program, and here that thread runs the web server.
+PICK_SCRIPT = """
+import sys, tkinter as tk
+from tkinter import filedialog
+root = tk.Tk()
+root.withdraw()
+root.attributes("-topmost", True)               # in front of the browser
+root.update()
+print(filedialog.askdirectory(initialdir=sys.argv[1] or None, title=sys.argv[2], parent=root, mustexist=True) or "", end="")
+"""
+
+
+def pick_folder(start, title):
+    """Open the computer's folder window. Returns the chosen folder, or "" if the user pressed Cancel."""
+    r = subprocess.run([sys.executable, "-c", PICK_SCRIPT, start if Path(start).is_dir() else "", title],
+                       capture_output=True, encoding="utf8", env=dict(os.environ, PYTHONIOENCODING="utf8"))
+    if r.returncode:
+        raise OSError(r.stderr.strip().splitlines()[-1] if r.stderr.strip() else f"exit code {r.returncode}")
+    return str(Path(r.stdout.strip())) if r.stdout.strip() else ""
+
+
+class Pick(Base):
+    """Both Browse buttons (the images, and where to save the results): open the computer's own folder window."""
+    open = False
+
+    async def post(self):
+        if Pick.open:
+            return self.fail("A folder window is already open. It may be behind the browser.", 409)
+        b = self.body()
+        Pick.open = True
         try:
-            here = Path(folder)
-            subs = sorted((p.name for p in here.iterdir() if p.is_dir() and not p.name.startswith((".", "$"))), key=str.lower)
-            images = sum(p.suffix.lower() in reader.EXT for p in here.iterdir())
-        except OSError:
-            return self.fail("This folder cannot be opened.")
-        self.send(dict(folder=str(here), parent=str(here.parent) if here.parent != here else None, folders=subs, images=images,
-                       sep=os.sep, drives=drives()))
+            folder = await asyncio.get_running_loop().run_in_executor(None, pick_folder, b.get("folder", ""), b.get("title", "Choose a folder"))
+        except OSError as e:
+            print(f"  The folder window could not be opened: {e}")
+            return self.fail(f"The folder window of this computer could not be opened ({e}). Type the folder instead.", 500)
+        finally:
+            Pick.open = False
+        self.send(dict(folder=folder))
 
 
 class Scan(Base):
@@ -376,8 +402,19 @@ class Run(Base):
         if APP.job["running"]:
             return self.fail("The app is still working. Please wait.", 409)
         b = self.body()
-        APP.job = dict(running=True, progress=0.0, text="Starting", error=None)
+        APP.stop.clear()
+        APP.job = dict(running=True, progress=0.0, text="Starting", error=None, stopped=False, stoppable=True)
         WORK.submit(APP.run, b.get("files"), b.get("params"))
+        self.send(dict(ok=True))
+
+
+class Stop(Base):
+    """The Stop button: the analysis stops at its next progress report (at least once per image and step)."""
+    def post(self):
+        if not (APP.job["running"] and APP.job.get("stoppable")):
+            return self.fail("Only a running analysis can be stopped.", 409)
+        APP.stop.set()
+        APP.job.update(text="Stopping...")
         self.send(dict(ok=True))
 
 
@@ -505,9 +542,9 @@ class Export(Base):
 def make_app():
     """The web addresses of the app, and the class that answers each one. The tests use it too."""
     return tornado.web.Application([
-        (r"/", Home), (r"/api/setup", Setup), (r"/api/browse", Browse), (r"/api/scan", Scan), (r"/api/upload", Upload), (r"/api/run", Run),
-        (r"/api/status", Status), (r"/api/state", State), (r"/api/fig", Figure), (r"/api/layer", Layer), (r"/api/cell", Cell),
-        (r"/api/excel", Excel), (r"/api/export", Export),
+        (r"/", Home), (r"/api/setup", Setup), (r"/api/pick", Pick), (r"/api/scan", Scan),
+        (r"/api/upload", Upload), (r"/api/run", Run), (r"/api/stop", Stop), (r"/api/status", Status), (r"/api/state", State),
+        (r"/api/fig", Figure), (r"/api/layer", Layer), (r"/api/cell", Cell), (r"/api/excel", Excel), (r"/api/export", Export),
         (r"/static/(.*)", tornado.web.StaticFileHandler, dict(path=str(HERE / "static")))])
 
 

@@ -65,17 +65,19 @@ pip install -r requirements.txt
 python server.py
 ```
 
+The **Browse** buttons use `tkinter`, which comes with Python. On Linux it is sometimes a separate package (for example `sudo apt install python3-tk`). The start files install a Python that already has it.
+
 The app uses port 8765 (the address `http://127.0.0.1:8765`). If another program already uses it, the app takes the next free port and prints the address. To choose a port yourself, set the environment variable `HCR_PORT`. The app is only reachable from your own computer.
 
 ### How to use it
 
-1. **Choose the folder** with your images (`.nd2`, `.tif` or `.tiff`) and press **Look for images**. You can also drop files on the page.
+1. **Choose the folder** with your images (`.nd2`, `.tif` or `.tiff`): press **Browse** to choose it in your computer's own folder window, and the app looks for images in it right away. You can also type the folder and press **Look for images**, or drop files on the page.
 2. **Check the setup.** The app reads the gene names from file names such as `slide1_s100a9-647_CSF3R-a594.nd2`. An `.nd2` file says which dye is in each channel. A `.tif` file often does not, so the app then guesses the usual order (DAPI first, then 488, 546, 594, 647) and asks you to check it. Tick **Negative control** for a slide without probes.
 3. **Read the microscope settings.** They appear below the files (see the next section).
-4. Press **Run the analysis**. The first run on 4 GB of images takes about 3 to 4 minutes.
+4. Press **Run the analysis**. The first run on 4 GB of images takes about 3 to 4 minutes. To cancel it, press **Stop the analysis** under the progress bar. The app usually stops within a few seconds (it finishes the image or slice it is working on); your files are not changed, and the next run starts again from the step that was stopped.
 5. **Scroll through the steps.** Read the notes marked "Check".
 6. **Change a setting** next to a picture in any step. A yellow bar at the bottom lists what you changed. Press **Reload all results** once: every picture, table and result is updated. (Steps that do not depend on the change keep their result, which saves time.)
-7. Press **Save all results**. The figures, an Excel file and the settings are saved in `HCR_FISH_app/results`, or in any folder you choose with **Browse** next to the button. Each time, the app makes a new folder with the date and time, so nothing is overwritten.
+7. Press **Save all results**. The figures, an Excel file and the settings are saved in `HCR_FISH_app/results`, or in any folder you choose with **Browse** next to the button (it opens your computer's own folder window). Each time, the app makes a new folder with the date and time, so nothing is overwritten.
 
 The original image files are never changed, and nothing is sent to the internet.
 
@@ -241,7 +243,8 @@ The tests check the app on small **fake images** that are made when the tests st
 | `tests/test_pipeline.py` | The analysis finds every nucleus, the right positive cells and the cells with both genes; the negative control has no positive cells; **Reload** runs only the steps that changed; mistakes in the file list are explained. |
 | `tests/test_figures.py` | Every figure and every layer of the zoom viewer can be drawn. |
 | `tests/test_server.py` | The website's requests: pictures, tables, the cell under the mouse, saving, uploads, and the mistakes fixed in Part 2. |
-| `tests/test_portable.py` | Running on other computers: both start files check every library the code uses, the libraries have fixed versions, the start files have the right line endings for their system, the cache folder of Windows, Mac and Linux, the folder picker, and the choice of a free port. |
+| `tests/test_stop_and_pick.py` | The **Stop** button: stopping while the images are read leaves no unfinished copy, and a run that was stopped and started again gives the same results as a run that was never stopped. The **Browse** buttons: the chosen folder (also as the place to save the results), Cancel, and a computer without a folder window. |
+| `tests/test_portable.py` | Running on other computers: both start files check every library the code uses, the libraries have fixed versions, the start files have the right line endings for their system, the cache folder of Windows, Mac and Linux, the example folder in messages, and the choice of a free port. |
 
 **To run the tests**, open a terminal in the `HCR_FISH_app` folder and run:
 
@@ -249,7 +252,7 @@ The tests check the app on small **fake images** that are made when the tests st
 python -m unittest discover -s tests -t tests
 ```
 
-Use the Python that has the app's libraries (after the first start: `%LOCALAPPDATA%\HCR_FISH_app_env\venv\Scripts\python.exe` on Windows, or `venv/bin/python` in the setup folder on a Mac or Linux). The 104 tests take about 35 seconds. They write only to `tests/_work`, and delete it at the end.
+Use the Python that has the app's libraries (after the first start: `%LOCALAPPDATA%\HCR_FISH_app_env\venv\Scripts\python.exe` on Windows, or `venv/bin/python` in the setup folder on a Mac or Linux). The 115 tests take about 35 seconds. They write only to `tests/_work`, and delete it at the end.
 
 ### What to be careful about
 
@@ -267,6 +270,8 @@ Use the Python that has the app's libraries (after the first start: `%LOCALAPPDA
 | Windows warns about the file | Windows can show a warning for files on a network drive. Choose *Run* if you trust the source of the file. |
 | A Mac does not open the `.command` file | Right-click it and choose *Open*. If it says it has no permission, open a terminal in the `HCR_FISH_app` folder and run `sh Start_HCR_App_Mac_Linux.command`. |
 | The page says the app does not answer | The app's window was closed. Start the app again. |
+| Nothing happens after pressing **Browse** | The folder window may be behind the browser. Look for it in the taskbar (Windows) or the Dock (Mac). |
+| "The folder window of this computer could not be opened" | Type the folder into the box and press **Look for images**. On Linux, install `python3-tk` (see [How to start it](#how-to-start-it)). |
 | "Port ... is used by another program" | Nothing to do: the app takes the next free port and prints its address. |
 | No nuclei channel | Choose *Nuclei (DAPI)* for one channel of every file. |
 | Images are not merged | They may not overlap. If they do, lower *Minimum match to merge*. |
@@ -326,13 +331,16 @@ These are the changes I made to the app after the first version, in order.
 21. If **another program uses the app's port**, the app now takes the next free port. Before, it said "The app is already running" and opened the other program in the browser. It still recognises when the app itself is already running, and then opens it.
 22. **Cache folder for each system:** the fast copies of the images are kept where each system expects such files (see [How to start it](#how-to-start-it)).
 23. The **Windows start file checks the libraries** before it uses a Python environment that was already on the computer, and installs its own if any library is missing.
-24. **More tests** for running on other computers (`tests/test_portable.py`), 104 tests in all.
+24. **More tests** for running on other computers (`tests/test_portable.py`).
+25. A **Stop the analysis** button under the progress bar, to cancel an analysis while it runs (also while the images are read). Steps that were finished are kept, so the next run is faster.
+26. Both **Browse** buttons (for the images, and for the folder where the results are saved) now open the computer's own folder window (Windows Explorer, the Mac Finder, or the Linux folder window) instead of a list of folders inside the app. After a folder of images is chosen, the app looks for images in it right away. The list of folders inside the app was removed, and with it two problems it had on Mac and Linux computers (folder names joined with `\`, and drives without a disk in the list).
+27. **Tests** for the Stop button and the folder window (`tests/test_stop_and_pick.py`), 115 tests in all.
 
 **Bugs fixed.**
 
 | Problem | What happens now |
 |---|---|
-| The folder picker joined folder names with `\`, which only works on Windows. On a Mac or Linux computer, clicking a folder opened a folder that does not exist. | The picker uses the separator of the computer it runs on. |
 | The Windows start file could get Linux line endings when the project was downloaded from GitHub as a ZIP, or copied with git on another system. Windows then runs `.bat` files wrongly. | A `.gitattributes` file keeps Windows line endings for the `.bat` file and Linux line endings for the `.command` file. |
-| The list of drives in the folder picker showed drives without a disk (such as an empty card reader), which could not be opened. | Only drives that can be opened are shown. On a Mac or Linux computer the picker shows the main disk, the home folder and USB or network disks. |
 | Messages gave a Windows folder (`C:\Users\me\Documents`) as an example, and spoke of "the black window" and the `.bat` file. | The messages fit the computer the app runs on. |
+| If a step ended halfway because of an error, its half-changed results were kept. Running again with the old settings then skipped that step and used them. | A step that did not finish always runs again. |
+| If reading an image ended halfway because of an error, an unfinished copy stayed in the cache folder. | The unfinished copy is deleted. |

@@ -77,7 +77,6 @@
       <button id="browseBtn" class="plain">Browse</button>
       <button id="scanBtn">Look for images</button>
     </div>
-    <div id="browser" class="browser" hidden></div>
     <div id="drop" class="drop"><svg><use href="#fish"/></svg>
       <span>or drop image files here <label class="link">(or pick files)<input id="pick" type="file" multiple accept=".nd2,.tif,.tiff" hidden></label>.
       Dropped files are copied first, so for big files choosing the folder is faster.</span></div>
@@ -108,6 +107,7 @@
 <div id="busy" hidden><div class="busy-box" role="status" aria-live="polite">
   <svg class="swim"><use href="#fish"/></svg>
   <p id="busyText">Starting</p><div class="bar"><i id="busyBar"></i></div>
+  <p><button id="stopBtn" class="plain" hidden>Stop the analysis</button></p>
   <p class="hint">Reading the files for the first time can take a few minutes. After that it is much faster.</p>
 </div></div>
 <div id="big" hidden><button class="close" aria-label="Close">Close</button><p class="hint">Click the picture to see it at full size. Click again to go back.</p><img alt=""></div>

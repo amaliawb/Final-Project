@@ -39,24 +39,16 @@ function table(rows) {
 }
 
 // ------------------------------------------------------------------ choose images
-async function browse(folder, input = "#folder", list = "#browser") {      // also used to choose where the results are saved
-  const box = $(list), saving = list !== "#browser", go = f => browse(f, input, list), me = browse.last = (browse.last || 0) + 1;
-  box.hidden = false; box.onclick = null; box.innerHTML = "Opening the folder...";
+async function pickFolder(button, start, title, chosen) {   // the computer's own folder window
+  const b = $(button); b.disabled = true;
+  toast("Choose the folder in the window that opened. It may be behind the browser.", 6000);
   try {
-    const d = await api("/api/browse?folder=" + encodeURIComponent(folder));
-    if (me !== browse.last) return;             // another folder was clicked in the meantime
-    $(input).value = d.folder;
-    if (saving) { setOut(d.folder); box.scrollTop = 0; }
-    const drives = saving ? `<div>Drive: ${d.drives.map(x => `<button class="plain" data-drive="${esc(x)}">${esc(x)}</button>`).join("")}</div>` : "";
-    box.innerHTML = `${drives}<div>${saving ? "The results will be saved in: <b>" + esc(d.folder) + "</b>. Click a folder to open it." : d.images + " image file(s) in this folder"}</div>${d.parent ? '<button class="plain" data-up>Up one folder</button>' : ""}` +
-      d.folders.map(f => `<button class="plain" data-f="${esc(f)}">${esc(f)}</button>`).join("");
-    box.onclick = e => {
-      if (e.target.dataset.up !== undefined) go(d.parent);
-      else if (e.target.dataset.drive) go(e.target.dataset.drive);
-      else if (e.target.dataset.f) go(d.folder.replace(/[\\/]$/, "") + d.sep + e.target.dataset.f);   // "\" on Windows, "/" on a Mac or Linux
-    };
-  } catch (e) { box.hidden = true; oops(e); }
+    const d = await api("/api/pick", { folder: start, title });
+    if (d.folder) chosen(d.folder);             // Cancel keeps the folder as it was
+  } catch (e) { oops(e); }
+  b.disabled = false;
 }
+const pickImages = () => pickFolder("#browseBtn", $("#folder").value, "Choose the folder with your images", f => { $("#folder").value = f; scan(); });
 function setOut(folder) {                       // remembered in this browser for the next time
   OUT = folder.trim();
   try { localStorage.setItem("hcr_out", OUT); } catch (e) { /* the app also works without it */ }
@@ -66,7 +58,7 @@ async function scan(adding) {                   // adding = true: keep the files
   try {
     const d = await api("/api/scan", { folder: adding || $("#folder").value });
     const known = new Set(adding ? FILES.map(f => f.file + f.size_mb) : []);
-    FILES = [...(adding ? FILES : []), ...d.files.filter(f => !known.has(f.file + f.size_mb))]; $("#browser").hidden = true;
+    FILES = [...(adding ? FILES : []), ...d.files.filter(f => !known.has(f.file + f.size_mb))];
     $("#scanMsg").innerHTML = d.problems.map(p => note(["bad", "This file was skipped. " + p])).join("") +
       (FILES.length ? `<p><b>${FILES.length} file(s) found.</b> Check each file:</p>
         <ul class="hint"><li><b>Panel:</b> one slide or probe set. Files with the same panel name are treated as images of the same slide, and stitched if they overlap.</li>
@@ -158,12 +150,23 @@ function drawMeta() {
 }
 
 // ------------------------------------------------------------------ run
-function busy(on) { $("#busy").hidden = !on; if (on) progress(0, "Starting"); }
+function busy(on, stoppable = false) {          // stoppable: an analysis (saving cannot be stopped)
+  $("#busy").hidden = !on; if (on) progress(0, "Starting");
+  const b = $("#stopBtn"); b.hidden = !(on && stoppable); b.disabled = false; b.textContent = "Stop the analysis";
+}
+async function stopRun() {
+  const b = $("#stopBtn"); b.disabled = true; b.textContent = "Stopping...";
+  try { await api("/api/stop", {}); } catch (e) { oops(e); }
+}
+function stopped() {                            // the old results were partly replaced, so none are shown
+  STATE = null; $("#steps").hidden = true; drawNav(); pending(); busy(false);
+  toast("The analysis was stopped. Your image files were not changed. Press Run the analysis to start again.", 15000);
+}
 function progress(x, text) { $("#busyBar").style.width = 100 * x + "%"; $("#busyText").textContent = text; }
 async function status() {                        // wait until the server is finished
   for (;;) {
     const s = await (await fetch("/api/status")).json();
-    if (!s.running) { if (s.error) throw new Error(s.error); return; }
+    if (!s.running) { if (s.error) throw new Error(s.error); return s; }
     progress(s.progress, s.text); await new Promise(r => setTimeout(r, 500));
   }
 }
@@ -175,10 +178,10 @@ function whatChanged(before) {                  // how did the number of positiv
 }
 async function run(files, goTo) {
   const before = files ? null : STATE;
-  busy(true);
+  busy(true, true);
   try {
     await api("/api/run", { files, params: VALUES });
-    await status();
+    if ((await status()).stopped) return stopped();
     STATE = await api("/api/state"); USED = structuredClone(VALUES);
     drawSteps(); pending(); busy(false);
     if (goTo) $("#" + goTo).scrollIntoView();
@@ -293,13 +296,14 @@ function drawSteps() {
         <a class="btn plain" href="/api/excel">Only the Excel file</a><button id="exportBtn">Save all results</button>
         <div class="where"><label class="grow">Save in this folder<input id="outFolder" type="text" spellcheck="false" value="${esc(OUT)}"></label>
         <button id="outBrowse" class="plain">Browse</button><button id="outReset" class="plain">Use the app's own folder</button></div>
-        <p class="hint">Every time, the app makes a new folder in there with the date and time, so nothing is overwritten.</p><div id="outList" class="browser" hidden></div></div>` : ""}</div>
+        <p class="hint">Every time, the app makes a new folder in there with the date and time, so nothing is overwritten.</p></div>` : ""}</div>
       <aside class="settings">${settingsBox(id)}</aside></div></section>`;
   }).join("");
   $("#steps").hidden = false; drawNav(); viewer();
   $("#outFolder").oninput = e => setOut(e.target.value);
-  $("#outBrowse").onclick = () => $("#outList").hidden ? browse(OUT || SETUP.results, "#outFolder", "#outList") : $("#outList").hidden = true;
-  $("#outReset").onclick = () => { setOut(SETUP.results); $("#outFolder").value = OUT; $("#outList").hidden = true; };
+  $("#outBrowse").onclick = () => pickFolder("#outBrowse", OUT || SETUP.results, "Choose where to save the results",
+    f => { setOut(f); $("#outFolder").value = f; });
+  $("#outReset").onclick = () => { setOut(SETUP.results); $("#outFolder").value = OUT; };
   $("#exportBtn").onclick = async () => {
     busy(true);
     const done = api("/api/export", { folder: OUT });
@@ -381,9 +385,10 @@ function drawGuide() {
     if (/[\\/]app[\\/]results[\\/]?$/i.test(OUT)) setOut(SETUP.results);     // the app's own folder before it moved into HCR_FISH_app
     $("#folder").value = SETUP.folder; drawNav(); drawGuide();
     if (SETUP.old !== false) $("#scanMsg").insertAdjacentHTML("beforebegin", note(["bad", "The app was updated, but the old version is still running. Close the app's window, then start the app again (Start_HCR_App_Windows.bat on Windows, Start_HCR_App_Mac_Linux.command on a Mac or Linux)."]));
-    $("#browseBtn").onclick = () => browse($("#folder").value);
+    $("#browseBtn").onclick = pickImages;
     $("#scanBtn").onclick = () => scan();
     $("#folder").onkeydown = e => { if (e.key === "Enter") scan(); };
+    $("#stopBtn").onclick = stopRun;
     $("#runBtn").onclick = () => {             // your own thresholds are kept for genes that are still in the list
       const keys = new Set(FILES.filter(f => f.use).flatMap(f => f.channels.filter(c => c.role === "gene").map(c => `${f.panel}|${c.label}`)));
       for (const own of ["thresholds", "min_dots_gene"]) for (const k of Object.keys(VALUES[own])) if (!keys.has(k)) delete VALUES[own][k];
@@ -394,9 +399,9 @@ function drawGuide() {
     d.ondragover = e => { e.preventDefault(); d.classList.add("over"); };
     d.ondragleave = () => d.classList.remove("over");
     d.ondrop = e => { e.preventDefault(); d.classList.remove("over"); upload(e.dataTransfer.files); };
-    const s = await (await fetch("/api/status")).json();           // the page was refreshed: show the results again
-    if (s.running) { busy(true); await status(); busy(false); }
-    if (s.ready || s.running) { STATE = await api("/api/state"); FILES = STATE.files; drawFiles(); Object.assign(VALUES, structuredClone(STATE.settings)); USED = structuredClone(VALUES); drawSteps(); pending(); }
+    let s = await (await fetch("/api/status")).json();             // the page was refreshed: show the results again
+    if (s.running) { busy(true, s.stoppable); s = await status(); busy(false); }
+    if (s.ready) { STATE = await api("/api/state"); FILES = STATE.files; drawFiles(); Object.assign(VALUES, structuredClone(STATE.settings)); USED = structuredClone(VALUES); drawSteps(); pending(); }
   } catch (e) { busy(false); oops(e); }
 })();
 // Show a short message until a picture has arrived ("load" does not bubble, so it is caught on the way down).

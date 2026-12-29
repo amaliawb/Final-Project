@@ -130,7 +130,13 @@ class Project:
         tag = json.dumps(inputs, sort_keys=True, default=str)
         if name in self.memo and self.memo[name][0] == tag:
             return tag, self.memo[name][1]
-        out = work()
+        try:
+            out = work()
+        except BaseException:
+            # A step that stopped halfway (Stop button or an error) may have changed part of its results,
+            # so it must run again next time, even with the old settings.
+            self.memo.pop(name, None)
+            raise
         self.memo[name] = (tag, out)
         return tag, out
 
