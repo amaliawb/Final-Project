@@ -21,8 +21,9 @@ In HCR FISH, every RNA molecule of a gene is seen as a small glowing dot under t
 2. Finds the **best range of Z-slices**, and flattens the image in that range (a Z-projection).
 3. Finds the **nuclei** and draws a cell around each one.
 4. Applies a **LoG filter**, so that real dots can be seen and counted.
-5. Counts the dots of each gene in each cell, and shows whether the genes are in the **same cell or in separate cells**.
-6. Makes **figures** that explain the results, and a **final HCR image for each panel**.
+5. Shows the **full Z-stack** with a slider, with blinking circles around the counted dots, and a **plot of the dot threshold** on which you can try your own threshold.
+6. Counts the dots of each gene in each cell, shows whether the genes are in the **same cell or in separate cells**, and measures how two genes go up and down together (**Spearman correlation**).
+7. Makes **figures** that explain the results, and a **final HCR image for each panel**.
 
 Every setting is explained next to the picture it changes, and the settings that are thresholds are marked. The app first runs with default settings; after a change, one button reloads all results. Each step has a short explanation for beginners. Figures, tables (Excel) and settings can be saved.
 
@@ -75,7 +76,7 @@ The app uses port 8765 (the address `http://127.0.0.1:8765`). If another program
 2. **Check the setup.** The app reads the gene names from file names such as `slide1_s100a9-647_CSF3R-a594.nd2`. An `.nd2` file says which dye is in each channel. A `.tif` file often does not, so the app then guesses the usual order (DAPI first, then 488, 546, 594, 647) and asks you to check it. Tick **Negative control** for a slide without probes.
 3. **Read the microscope settings.** They appear below the files (see the next section).
 4. Press **Run the analysis**. The first run on 4 GB of images takes about 3 to 4 minutes. To cancel it, press **Stop the analysis** under the progress bar. The app usually stops within a few seconds (it finishes the image or slice it is working on); your files are not changed, and the next run starts again from the step that was stopped.
-5. **Scroll through the steps.** Read the notes marked "Check".
+5. **Scroll through the steps.** Read the notes marked "Check". In step 5, move through the Z-slices and look at the circles; click on the threshold plot to see which dots would be counted at another threshold.
 6. **Change a setting** next to a picture in any step. A yellow bar at the bottom lists what you changed. Press **Reload all results** once: every picture, table and result is updated. (Steps that do not depend on the change keep their result, which saves time.)
 7. Press **Save all results**. The figures, an Excel file and the settings are saved in `HCR_FISH_app/results`, or in any folder you choose with **Browse** next to the button (it opens your computer's own folder window). Each time, the app makes a new folder with the date and time, so nothing is overwritten.
 
@@ -100,8 +101,9 @@ The app also checks that all files were imaged with the same settings. If not, i
 | 2. Z-projection | Finds the slice in which each dot is sharpest, and keeps the shortest range that holds 90% of the dots. Then it keeps the brightest value of each pixel. | Cells lie at different depths, so one slice does not show all dots. |
 | 3. Cells | Finds the nuclei (DAPI), cuts touching ones apart, and draws a cell area around each. Very large nuclei are marked as clumps. | A clump of cells looks like one cell that expresses everything. |
 | 4. Dots (LoG) | Filters the image, counts spots above a threshold, and removes debris that glows in several colours. | Only real dots should be counted. |
-| 5. Results | Counts the dots of each gene in each cell, and compares the genes. | Shows if genes are in the same cell or in separate cells. |
-| 6. Final HCR image | Draws the real image next to a map of the cells. You can also zoom and move around in the image. | One picture that shows the result. |
+| 5. Check the dots in Z | Shows every slice of the original stack, with blinking circles around the counted dots, and a plot of the dots per cell at every threshold. | You can see if the counted dots are real, and test another threshold before using it. |
+| 6. Results | Counts the dots of each gene in each cell, compares the genes, and gives the Spearman correlation of two genes. | Shows if genes are in the same cell or in separate cells. |
+| 7. Final HCR image | Draws the real image next to a map of the cells. You can also zoom and move around in the image. | One picture that shows the result. |
 
 **What is the LoG filter?** LoG means *Laplacian of Gaussian*. It first blurs the image a little (Gaussian), which removes noise. Then it asks for every pixel: is it brighter than the ring around it (Laplacian)? A dot gets a high score. A smooth glow gets a score of about 0, even if it is very bright.
 
@@ -115,13 +117,25 @@ The app also checks that all files were imaged with the same settings. If not, i
 
 The alert has a button that tries the suggested values. It is a suggestion, so always look at the circles. The app also warns you about the opposite: a threshold so low that more than 5% of the control cells are positive. Every tested threshold is in a table in step 4 and in the Excel file. If part of the image is overexposed (the camera's highest value), the alert says so.
 
+**Step 5: checking the dots in Z.** Choose an area and a gene. The slider (or the mouse wheel over the picture) moves through every slice of the original stack; the text under it says which slices the flat image of step 2 uses. Circles mark the dots that are counted: coloured inside a cell, dashed grey outside every cell. They blink, so the dot under each circle can be seen. A dot is found in the flat image, so it is circled in every slice; tick *only dots that are sharpest in this slice* to see each dot near its own depth. Very large areas are shown smaller (each pixel shows the brightest of a small square, so dots stay visible); use *Zoom* to look closer.
+
+**The threshold plot (step 5).** For every threshold it shows the dots per cell: your slide (counted dots) and the negative control (every spot). The automatic threshold is circled. Click or drag on the plot, or type a number under it, and the circles and the numbers (dots, positive cells) change at once. At the threshold that was used in the last run they are exactly the counted dots. Press **Reload all results** to use a new threshold everywhere; *Use the automatic threshold* goes back. A box under the plot explains how the threshold of this gene was chosen, with its own numbers.
+
+**How is the dot threshold chosen, step by step?**
+
+1. **Candidate spots.** The LoG filter runs on the flat image of each image (before stitching). Every pixel that is the strongest in its 5 x 5 neighbourhood and stronger than 3 x the noise is a candidate. The noise is a robust standard deviation of the LoG image inside the cells (1.4826 x the median absolute deviation), so a few bright dots do not change it.
+2. **Automatic threshold.** With a negative control of the same dye: the control spots inside cells are sorted from strong to weak. With 0.2 false dots allowed per cell and, for example, 16 control cells, 3 spots may pass, so the threshold is the strength of spot number 4. Without a negative control: 12 x the noise (a guess). Your own number replaces it for that gene.
+3. **Counting.** Candidates stronger than the threshold are dots. Dots at the same place in two gene colours are removed as glowing debris. A cell is positive with at least 3 dots (or your number).
+
+**Spearman correlation (step 6).** Choose a panel, two of its genes, and which cells to use: cells positive for both genes, cells positive for at least one, or all cells. Each point of the plot is a cell (its dots of gene A and of gene B); bigger points are several cells with the same numbers, so no point is moved at random. Spearman's ρ compares the ranks of the two counts: +1 means more A always comes with more B, −1 the opposite, 0 no link. The p-value and the number of cells are shown; with fewer than 3 cells, or if one gene has the same count in every chosen cell, no ρ is given and the app says why. Using only cells positive for both genes leaves out the cells without one of them, so ρ then describes the amount of each gene, not whether both are present. Next to the plot, a picture of the area shows both genes with every chosen cell outlined: white for both genes, the colour of a gene for only that gene. Click it to see it bigger.
+
 **What are blob edges?** Glowing debris has rough edges that look like dots to the LoG filter. If the control has a lot of debris, the automatic threshold becomes too high. The option compares each dot with the brightness step of the big objects next to it. If the big object is stronger, the dot is skipped.
 
-**How many Z-slices does a dot span?** Step 5 shows this for every gene, next to the number of dots. It is only information and does not change which dots count. In theory a dot is about 3 slices tall with a step of 0.3 µm. In the first test slides, the dots of S100A9 (a strong signal) were usually 6 to 8 slices tall, and almost none fitted in 3. The glowing specks in the negative control were just as tall. So the height alone cannot tell real dots from false ones on those slides.
+**How many Z-slices does a dot span?** Step 6 shows this for every gene, next to the number of dots. It is only information and does not change which dots count. In theory a dot is about 3 slices tall with a step of 0.3 µm. In the first test slides, the dots of S100A9 (a strong signal) were usually 6 to 8 slices tall, and almost none fitted in 3. The glowing specks in the negative control were just as tall. So the height alone cannot tell real dots from false ones on those slides.
 
-**Which cells express more than one gene?** Step 5 has two pictures for each area. The first shows the whole area, with a coloured outline around every cell that expresses more than one gene. The second shows close-ups of up to 8 of these cells: all genes together, each gene alone in its own colour, and the dots that were counted. The app picks the clearest cells of every combination, so they are examples and not typical cells. Check that the dots are really inside the white outline, because the outline is only an estimate of the cell edge.
+**Which cells express more than one gene?** Step 6 has two pictures for each area. The first shows the whole area, with a coloured outline around every cell that expresses more than one gene. The second shows close-ups of up to 8 of these cells: all genes together, each gene alone in its own colour, and the dots that were counted. The app picks the clearest cells of every combination, so they are examples and not typical cells. Check that the dots are really inside the white outline, because the outline is only an estimate of the cell edge.
 
-**What is the Z gap between two genes?** The app flattens the stack, so two cells on top of each other look like one cell. Step 5 therefore shows how far apart in depth the two genes are. For each cell with both genes, it takes the middle slice (the median) of the dots of each gene. The gap is the distance between these two slices, also given in µm. The table shows the usual gap, and the number of cells where the two genes are at "clearly different depths": a gap of at least 3 slices that is unlikely to be luck (Mann-Whitney rank test, p below 0.01). With only a few dots the test cannot tell, so "not clear" does not mean "same depth". Dots in the first or last slice may really lie outside the stack, and then the true gap is larger. A list below it has every cell, with the largest gap first, and is also in the Excel file (sheet `Z gap per cell`). A large gap is a reason to look at the original images, not proof of two cells: one round cell can be thicker than the whole stack. A small gap is not proof of one cell either. The gap changes no result. If a cell lies on the seam of two stitched images, only the dots from one image are used, because the two images can be at different heights.
+**What is the Z gap between two genes?** The app flattens the stack, so two cells on top of each other look like one cell. Step 6 therefore shows how far apart in depth the two genes are. For each cell with both genes, it takes the middle slice (the median) of the dots of each gene. The gap is the distance between these two slices, also given in µm. The table shows the usual gap, and the number of cells where the two genes are at "clearly different depths": a gap of at least 3 slices that is unlikely to be luck (Mann-Whitney rank test, p below 0.01). With only a few dots the test cannot tell, so "not clear" does not mean "same depth". Dots in the first or last slice may really lie outside the stack, and then the true gap is larger. A list below it has every cell, with the largest gap first, and is also in the Excel file (sheet `Z gap per cell`). A large gap is a reason to look at the original images, not proof of two cells: one round cell can be thicker than the whole stack. A small gap is not proof of one cell either. The gap changes no result. If a cell lies on the seam of two stitched images, only the dots from one image are used, because the two images can be at different heights.
 
 **What does "not above background" mean?** The dots of the whole slide are compared with the control at the same threshold. A lower threshold adds dots to both, so it helps only if the slide gains many more. The app also looks at each area alone, because a gene can be present in one area only.
 
@@ -177,7 +191,14 @@ You do not need to change anything for the first run. Settings marked "yes" unde
 | How far to move the colour | 5 pixels |  | Only for the picture. It never changes the results. | **Higher:** The two dots are further apart. Too far, and they mix with other dots. **Lower:** The two dots are closer, and may still overlap. |
 | Dot threshold for each gene | automatic | yes | Replaces the automatic threshold of one gene with your own number. | **Higher:** fewer dots, only strong ones. **Lower:** more dots, more background. |
 
-#### Step 5: Results
+#### Step 5: Check the dots in Z
+
+| Setting | Default | Threshold? | What it does | What changing it does |
+|---|---|---|---|---|
+| Dot threshold for each gene | automatic | yes | The same setting as in step 4. Here it can also be set by clicking on the threshold plot. | **Higher:** fewer dots, only strong ones. **Lower:** more dots, more background. The circles show the change at once. |
+| Circles, blinking, only dots sharpest in this slice, nuclei, zoom, brightness | circles and blinking on |  | Only change what the picture shows. They never change the results. | - |
+
+#### Step 6: Results
 
 | Setting | Default | Threshold? | What it does | What changing it does |
 |---|---|---|---|---|
@@ -185,7 +206,7 @@ You do not need to change anything for the first run. Settings marked "yes" unde
 | Include clumps in the results | off |  | Choose whether clumps (see step 3) count as cells. | On: clumps are counted. Co-expression will look higher than it really is. Off: only single cells are counted (recommended). |
 | Dots needed, for each gene | same as above | yes | Sets the number of dots for one gene only. | Same as above. |
 
-#### Step 6: Final HCR image
+#### Step 7: Final HCR image
 
 | Setting | Default | Threshold? | What it does | What changing it does |
 |---|---|---|---|---|
@@ -201,8 +222,8 @@ All files are in the folder `HCR_FISH_app`.
 |---|---|
 | `server.py` | The web server. Receives the clicks from the website, starts the analysis, and sends back pictures and tables. |
 | `reader.py` | Opens `.nd2` and `.tif` files and guesses which channel is which gene. |
-| `pipeline.py` | The analysis (steps 1 to 5). The class `Project` has one method for each step. |
-| `figures.py` | Draws all figures (class `Painter`). |
+| `pipeline.py` | The analysis (steps 1 to 4, and the counting of step 6). The class `Project` has one method for each step. |
+| `figures.py` | Draws all figures (class `Painter`), the Z-slices and the data of the threshold plot (step 5), and the Spearman correlation (step 6). |
 | `params.py` | The list of settings, with defaults and explanations. The website uses this list too. |
 | `Start_HCR_App_Windows.bat` | Starts the app on Windows, and installs what it needs the first time. |
 | `Start_HCR_App_Mac_Linux.command` | The same for a Mac or Linux computer. |
@@ -243,6 +264,7 @@ The tests check the app on small **fake images** that are made when the tests st
 | `tests/test_pipeline.py` | The analysis finds every nucleus, the right positive cells and the cells with both genes; the negative control has no positive cells; **Reload** runs only the steps that changed; mistakes in the file list are explained. |
 | `tests/test_figures.py` | Every figure and every layer of the zoom viewer can be drawn. |
 | `tests/test_server.py` | The website's requests: pictures, tables, the cell under the mouse, saving, uploads, and the mistakes fixed in Part 2. |
+| `tests/test_zcheck_and_correlation.py` | Step 5: at the threshold of the last run, the circles are exactly the counted dots and the positive cells match the results; a higher threshold circles fewer dots; at the automatic threshold the control lets through no more than the allowed spots; the slice pictures. Step 6: ρ and p are Spearman's on the dots per cell, the number of cells for each choice, too few cells, wrong choices, and the picture. |
 | `tests/test_stop_and_pick.py` | The **Stop** button: stopping while the images are read leaves no unfinished copy, and a run that was stopped and started again gives the same results as a run that was never stopped. The **Browse** buttons: the chosen folder (also as the place to save the results), Cancel, and a computer without a folder window. |
 | `tests/test_portable.py` | Running on other computers: both start files check every library the code uses, the libraries have fixed versions, the start files have the right line endings for their system, the cache folder of Windows, Mac and Linux, the example folder in messages, and the choice of a free port. |
 
@@ -252,7 +274,7 @@ The tests check the app on small **fake images** that are made when the tests st
 python -m unittest discover -s tests -t tests
 ```
 
-Use the Python that has the app's libraries (after the first start: `%LOCALAPPDATA%\HCR_FISH_app_env\venv\Scripts\python.exe` on Windows, or `venv/bin/python` in the setup folder on a Mac or Linux). The 115 tests take about 35 seconds. They write only to `tests/_work`, and delete it at the end.
+Use the Python that has the app's libraries (after the first start: `%LOCALAPPDATA%\HCR_FISH_app_env\venv\Scripts\python.exe` on Windows, or `venv/bin/python` in the setup folder on a Mac or Linux). The 131 tests take about 35 seconds. They write only to `tests/_work`, and delete it at the end.
 
 ### What to be careful about
 
@@ -334,7 +356,11 @@ These are the changes I made to the app after the first version, in order.
 24. **More tests** for running on other computers (`tests/test_portable.py`).
 25. A **Stop the analysis** button under the progress bar, to cancel an analysis while it runs (also while the images are read). Steps that were finished are kept, so the next run is faster.
 26. Both **Browse** buttons (for the images, and for the folder where the results are saved) now open the computer's own folder window (Windows Explorer, the Mac Finder, or the Linux folder window) instead of a list of folders inside the app. After a folder of images is chosen, the app looks for images in it right away. The list of folders inside the app was removed, and with it two problems it had on Mac and Linux computers (folder names joined with `\`, and drives without a disk in the list).
-27. **Tests** for the Stop button and the folder window (`tests/test_stop_and_pick.py`), 115 tests in all.
+27. **Tests** for the Stop button and the folder window (`tests/test_stop_and_pick.py`).
+28. A new **step 5, "Check the dots in every Z-slice"**, before the results: the full Z-stack of each area and gene with a slider, blinking circles around the counted dots (optionally only near their own slice), nuclei, zoom and brightness. Results are now step 6 and the final image step 7.
+29. A **threshold plot** in step 5: dots per cell at every threshold for the slide and the negative control, with the automatic threshold circled. A click on the plot, or a typed number, sets your own threshold, and the circles and numbers immediately show the dots that are counted at that threshold. A box explains how the threshold of the gene was chosen, with its own numbers.
+30. A **Spearman correlation** of two genes in step 6, with dropdowns for the panel, the two genes and the cells to use, a plot of the dots per cell, and a picture of the chosen cells outlined by what they express.
+31. **Tests** for step 5 and the correlation (`tests/test_zcheck_and_correlation.py`), 131 tests in all.
 
 **Bugs fixed.**
 

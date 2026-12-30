@@ -144,3 +144,46 @@ summary { cursor: pointer; color: var(--blue-dark); font-weight: 600; }
 figure:not(.ready)::after { content: "Drawing this picture..."; display: block; padding: 2.2rem; text-align: center; color: var(--soft); background: #f3faff; border-radius: 10px; }
 figure.failed::after { content: "This picture could not be drawn. Press Reload all results."; }
 figure:not(.ready) img { height: 1px; min-height: 0; opacity: 0; }
+
+/* step 5: the Z-stack and the dot threshold */
+.zc-pick { gap: 1rem; margin-bottom: .6rem; }
+.zc-view { overflow: auto; max-height: 72vh; background: #000; border-radius: 12px; }
+#zWrap { position: relative; width: 100%; }
+#zImg { display: block; width: 100%; height: auto; }
+#zImg.pixels { image-rendering: pixelated; }
+#zDots { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#zDots path { fill: none; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+#zDots.blink { animation: zblink 1.2s steps(1) infinite; }
+@keyframes zblink { 50% { opacity: 0; } }
+.zc-slider { display: flex; align-items: center; gap: .5rem; margin-top: .6rem; }
+.zc-slider input { flex: 1; }
+.zc-opts { flex-wrap: wrap; gap: .4rem 1.2rem; }
+.zc-plot svg { width: 100%; height: auto; background: #fff; border: 1px solid var(--line); border-radius: 12px; cursor: crosshair; touch-action: none; }
+.zc-plot text { font-size: 11px; fill: #33475b; }
+.zp-bg { fill: #f7fbfe; }
+.zp-grid { stroke: #dde8f0; }
+.zp-label { font-size: 12px; font-weight: 600; }
+.zp-small { font-size: 10.5px; }
+.zp-strong { font-weight: 700; }
+.zp-allowed { stroke: #7a8a99; stroke-dasharray: 5 4; }
+.zp-auto { fill: none; stroke: #102a43; stroke-width: 2.2; }
+.zc-thr { gap: 1rem; align-items: center; margin: .6rem 0; }
+.zc-thr input { width: 6rem; }
+
+/* step 6: Spearman correlation */
+.corr-pick { flex-wrap: wrap; gap: .5rem 1rem; margin-bottom: .6rem; }
+.corr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 1rem; align-items: start; }
+@media (max-width: 900px) { .corr { grid-template-columns: 1fr; } }
+#cPlot { width: 100%; height: auto; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+#cPlot text { font-size: 11px; fill: #33475b; }
+.cp-bg { fill: #1b2733; }
+.cp-grid { stroke: #33465a; }
+.cp-need { stroke: #8fa3b8; stroke-dasharray: 4 4; }
+.cp-pt { stroke: #102a43; stroke-width: 1; fill-opacity: .9; }
+.cp-label { font-size: 12px; font-weight: 600; }
+#cPlot .cp-label { fill: #33475b; }
+.corr-img img { width: 100%; border-radius: 12px; background: #000; cursor: zoom-in; }
+#cPlot .cp-in { fill: #fff; }
+.zc-why { margin-top: 1rem; padding: .9rem 1.1rem; background: var(--sky2); border-radius: 12px; }
+.zc-why h3 { margin: 0 0 .4rem; }
+.zc-why p { margin: .45rem 0; line-height: 1.5; }

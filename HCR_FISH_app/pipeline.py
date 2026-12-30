@@ -641,7 +641,7 @@ class Project:
         return np.array([hits.get((a, b), 0) for a, b in zip(t.region, t.cell)] or [0])
 
     def summarise(self, progress):
-        progress(0.95, "Step 5: counting dots in every cell")
+        progress(0.95, "Step 6: counting dots in every cell")
         self.region_tables = []
         for n, (r, c) in enumerate(zip(self.regions, self.cells)):
             t = c["table"].copy()

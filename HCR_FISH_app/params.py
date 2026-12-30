@@ -5,7 +5,7 @@ The website and the README both use these texts, so they are written only once, 
 
 STEPS = [
     ("stitch", "Stitch"), ("z", "Z-projection"), ("cells", "Cells"),
-    ("dots", "Dots (LoG)"), ("results", "Results"), ("final", "Final HCR image"),
+    ("dots", "Dots (LoG)"), ("zcheck", "Check the dots in Z"), ("results", "Results"), ("final", "Final HCR image"),
 ]
 
 

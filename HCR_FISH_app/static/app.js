@@ -13,6 +13,8 @@ const INTRO = {
     "This is an estimate, because the real cell edge is not visible. Where two cells meet, the border is halfway between them. If there is a surface stain such as WGA, empty areas are left out."],
   dots: ["Find the real dots with the LoG filter", "Each dot is an RNA molecule, or a few very close together. The LoG filter keeps small round spots and removes blurry glow. Spots above a threshold are counted.",
     "LoG means Laplacian of Gaussian. It asks for every pixel: is this spot brighter than the ring around it? The threshold comes from your negative control: without a probe there should be almost no dots."],
+  zcheck: ["Check the dots in every Z-slice", "Scroll through the slices of the original stack and see which dots are counted: the circles blink on and off, so you can see the dot under each one. Below, a plot shows how the number of dots depends on the threshold, and lets you try another threshold.",
+    "The circles are the dots that are counted at the threshold under the plot. Coloured circles are inside a cell; dashed grey circles are outside every cell and are not counted for any cell. A dot is found in the flat image of step 2, so it is circled in every slice; tick 'only dots that are sharpest in this slice' to see each dot only near its own depth. The automatic threshold is where the negative control has the allowed number of spots per cell (the dashed line)."],
   results: ["Understand the results", "The app counts the dots in every cell and decides which genes each cell expresses.",
     "'Expected by chance' is how many cells would have both genes if the genes had nothing to do with each other. Bigger cells collect more dots of every gene, so be careful with small differences."],
   final: ["Final HCR image", "The finished picture for each panel: the real HCR image, and a map that shows which cells express one gene and which express several.", ""],
@@ -219,7 +221,7 @@ function control(p) {
     ${p.kind === "range" ? `<input type="range" ${at}>` : ""}${help}<p>Default: ${p.default} ${esc(p.unit)}</p></div>`;
 }
 function geneSettings(step) {
-  const own = step === "dots" ? "thresholds" : step === "results" ? "min_dots_gene" : null;
+  const own = step === "dots" || step === "zcheck" ? "thresholds" : step === "results" ? "min_dots_gene" : null;
   if (!own) return "";
   const dots = own === "thresholds";
   const rows = STATE.genes.filter(g => !g.control).map(g => `<label for="g-${esc(g.key)}"><span class="dot" style="background:${g.color}"></span>${esc(g.panel)}: ${esc(g.gene)}</label>
@@ -249,6 +251,8 @@ document.addEventListener("input", e => {
     if (/^(pair|edge)_on$/.test(p.id)) { const b = $("#dots .settings"), y = b.scrollTop; b.innerHTML = settingsBox("dots"); b.scrollTop = y; }
   } else if (el.dataset.g) {
     if (el.value === "") delete VALUES[el.dataset.own][el.dataset.g]; else VALUES[el.dataset.own][el.dataset.g] = +el.value;
+    document.querySelectorAll(`[data-g="${CSS.escape(el.dataset.g)}"][data-own="${el.dataset.own}"]`).forEach(o => { if (o !== el) o.value = el.value; });
+    if (el.dataset.own === "thresholds") { $("#dots .settings")?.classList.toggle("changed", !same(VALUES, USED)); zDraw(); }
   } else return;
   const box = el.closest(".settings") || $(/^(pair|edge)_on$/.test(el.dataset.p) ? "#dots .settings" : "#z .settings"); box.classList.toggle("changed", !same(VALUES, USED)); pending();
 });
@@ -259,11 +263,11 @@ document.addEventListener("click", e => {
   if (d.fix) { const f = JSON.parse(d.fix); VALUES.thresholds[f.key] = f.threshold; VALUES.min_dots_gene[f.key] = f.need; run(undefined, "dots"); }
   if (d.reset) {
     SETUP.params.filter(p => p.step === d.reset).forEach(p => VALUES[p.id] = p.default);
-    if (d.reset === "dots") VALUES.thresholds = {};
+    if (d.reset === "dots" || d.reset === "zcheck") VALUES.thresholds = {};
     if (d.reset === "results") VALUES.min_dots_gene = {};
     run(undefined, d.reset);
   }
-  if (e.target.matches("figure img")) { const b = $("#big img"); b.classList.remove("full"); b.src = e.target.src; $("#big").hidden = false; }
+  if (e.target.matches("figure img") || e.target.matches("#cImg")) { const b = $("#big img"); b.classList.remove("full"); b.src = e.target.src; $("#big").hidden = false; }
   else if (e.target.matches("#big img")) {        // second click: every pixel of the picture, at the place that was clicked
     const b = e.target, box = $("#big"), r = b.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
     b.classList.toggle("full");
@@ -284,10 +288,11 @@ function drawSteps() {
     const tabs = { stitch: T.stitch, dots: T.dots }[id];
     return `<section class="card" id="${id}"><div class="card-head"><h2>Step ${n + 1}. ${title}</h2><svg class="deco ${n % 2 ? "small" : ""}"><use href="#${["fish", "hairpin", "cell"][n % 3]}"/></svg></div>
       <p class="lead">${what}</p>${more ? `<details><summary>How does it work?</summary><p class="lead">${more}</p></details>` : ""}
-      <div class="body"><div>${STATE.notes[id].map(note).join("")}${id === "final" ? viewerHtml() : ""}${id === "results" ? "<h3 style='margin-top:1rem'>Summary for each gene</h3>" + table(T.results) : ""}${figs}
+      <div class="body"><div>${STATE.notes[id].map(note).join("")}${id === "final" ? viewerHtml() : ""}${id === "zcheck" ? zcheckHtml() : ""}${id === "results" ? "<h3 style='margin-top:1rem'>Summary for each gene</h3>" + table(T.results) : ""}${figs}
       ${id === "results" ? `<h3 style="margin-top:1.4rem">Are two genes in the same cells more often than by chance?</h3>${table(T.together)}
         <p class="hint"><b>Z gap:</b> how far apart in depth the dots of the two genes are. For every cell with both genes, the app takes the middle slice of the dots of A and of B, and counts the slices between them. "Usual" is the middle value of all these cells. A large gap <b>can</b> mean that two cells lie on top of each other, but one thick cell can also have a gap. A small gap does not prove that it is one cell. "Clearly different depths" means a gap of at least 3 slices that is unlikely to be luck (rank test, p below 0.01). With only a few dots the test cannot tell, so "not clear" does not mean "same depth". Dots in the first or last slice may really lie outside the stack, and then the true gap is larger. The gap does not change any result.</p>
         ${T.gaps.length ? `<details><summary>Show the Z gap of every cell with two genes (${T.gaps.length})</summary><p class="hint">The largest gap is first. A cell with three genes has one row for each pair. The close-ups above show the cell number in their last picture.</p>${table(T.gaps)}</details>` : ""}` : ""}
+      ${id === "results" ? corrHtml() : ""}
       ${id === "results" && T.span?.length ? `<h3 style="margin-top:1.4rem">How many dots are there, and how many Z-slices do they span?</h3><p class="hint">For information only: this does not change which dots count. A slice belongs to a dot if the dot has at least half of its highest LoG score there. Dots at the very top or bottom of the stack are cut off, so their height cannot be measured. If the negative control has the same numbers as your gene, the height cannot tell real dots from false ones.</p>${table(T.span)}` : ""}
       ${tabs && tabs.length ? `<details><summary>Show the numbers</summary>${table(tabs)}</details>` : ""}
       ${id === "dots" && T.checks?.length ? `<details><summary>Threshold check: every threshold that was tested</summary><p class="hint">A good threshold gives many positive cells in your slide and almost none in the control.</p>${table(T.checks)}</details>` : ""}
@@ -299,7 +304,7 @@ function drawSteps() {
         <p class="hint">Every time, the app makes a new folder in there with the date and time, so nothing is overwritten.</p></div>` : ""}</div>
       <aside class="settings">${settingsBox(id)}</aside></div></section>`;
   }).join("");
-  $("#steps").hidden = false; drawNav(); viewer();
+  $("#steps").hidden = false; drawNav(); viewer(); zcheck(); corr();
   $("#outFolder").oninput = e => setOut(e.target.value);
   $("#outBrowse").onclick = () => pickFolder("#outBrowse", OUT || SETUP.results, "Choose where to save the results",
     f => { setOut(f); $("#outFolder").value = f; });
@@ -321,6 +326,241 @@ function viewerHtml() {
   return `<h3 style="margin-top:1rem">Explore the image yourself</h3><p class="hint">Scroll to zoom, drag to move. Move the mouse over a cell to see its genes. Tick a box to show or hide a layer.</p>
     <div class="tools"><select id="vArea" aria-label="Area">${STATE.regions.map(r => `<option value="${r.i}">${esc(r.name)}</option>`).join("")}</select><span id="vLayers"></span>
     <button class="plain" id="vFit">Show all</button></div><div class="view" id="view"><div class="stack" id="stack"></div><div class="tip" id="tip" hidden></div></div>`;
+}
+// ------------------------------------------------------------------ step 5: the Z-stack and the dot threshold
+const Z = { area: 0, gene: null, z: null, data: null, asked: 0 };
+function zcheckHtml() {
+  const box = (id, text, on) => `<label><input type="checkbox" id="${id}" ${on ? "checked" : ""}> ${text}</label>`;
+  return `<div class="zc">
+    <div class="row zc-pick"><label>Area <select id="zArea"></select></label><label>Gene <select id="zGene"></select></label></div>
+    <div class="zc-view" id="zView"><div id="zWrap"><img id="zImg" alt="One slice of the Z-stack"><svg id="zDots" preserveAspectRatio="none"></svg></div></div>
+    <div class="zc-slider"><button class="plain" id="zDown" aria-label="Slice down">&minus;</button>
+      <input id="zSlider" type="range" min="1" step="1" aria-label="Z-slice"><button class="plain" id="zUp" aria-label="Slice up">+</button>
+      <span>Slice <b id="zNum"></b></span></div>
+    <p class="hint" id="zUsed"></p>
+    <div class="row zc-opts">${box("zShow", "circles", true)}${box("zBlink", "blink the circles", true)}${box("zNear", "only dots that are sharpest in this slice (&plusmn;1)", false)}${box("zNuc", "nuclei in blue", false)}
+      <label>Zoom <input type="range" id="zZoom" min="1" max="8" step="0.5" value="1"></label>
+      <label>Brightness <input type="range" id="zBright" min="0.5" max="4" step="0.1" value="1"></label></div>
+    <h3 style="margin-top:1.2rem">Dot threshold</h3>
+    <p class="hint">How many dots per cell are counted at each threshold. <b>Click or drag on the plot</b> to try another threshold: the circles and the numbers change at once.
+      The circled point is the automatic threshold. Press <b>Reload all results</b> to use the new threshold everywhere.</p>
+    <div class="zc-plot"><svg id="zPlot" viewBox="0 0 640 322" role="img" aria-label="Dots per cell at each threshold"></svg></div>
+    <div class="row zc-thr"><label>Threshold <input type="number" id="zThr" min="0" step="0.1"></label>
+      <button class="plain" id="zAuto">Use the automatic threshold</button><span class="hint" id="zHow"></span></div>
+    <div id="zCount"></div><div id="zWhy" class="zc-why"></div></div>`;
+}
+const zThreshold = () => VALUES.thresholds[Z.data.key] ?? Z.data.auto;
+function setThreshold(key, value) {             // from the plot, the box under it, or the boxes in step 4
+  if (value === null) delete VALUES.thresholds[key]; else VALUES.thresholds[key] = value;
+  document.querySelectorAll(`[data-g="${CSS.escape(key)}"][data-own="thresholds"]`).forEach(el => el.value = value ?? "");
+  for (const id of ["dots", "zcheck"]) $(`#${id} .settings`)?.classList.toggle("changed", !same(VALUES, USED));
+  pending(); zDraw();
+}
+function zcheck() {
+  if (!$("#zArea")) return;
+  if (!STATE.regions[Z.area]) Z.area = 0;
+  $("#zArea").innerHTML = STATE.regions.map(r => `<option value="${r.i}" ${r.i === Z.area ? "selected" : ""}>${esc(r.name)}</option>`).join("");
+  const genes = () => STATE.regions[Z.area].channels.filter(c => c.role === "gene");
+  const fillGenes = () => {
+    if (!genes().some(c => c.id === Z.gene)) Z.gene = genes()[0]?.id ?? null;
+    $("#zGene").innerHTML = genes().map(c => `<option value="${c.id}" ${c.id === Z.gene ? "selected" : ""}>${esc(c.label)}</option>`).join("");
+  };
+  $("#zArea").onchange = e => { Z.area = +e.target.value; Z.z = null; fillGenes(); zLoad(); };
+  $("#zGene").onchange = e => { Z.gene = e.target.value; zLoad(); };
+  $("#zSlider").oninput = e => zSlice(+e.target.value);
+  $("#zDown").onclick = () => zSlice(Z.z - 1); $("#zUp").onclick = () => zSlice(Z.z + 1);
+  $("#zView").addEventListener("wheel", e => { if (!e.ctrlKey && !e.shiftKey) { e.preventDefault(); zSlice(Z.z + (e.deltaY > 0 ? 1 : -1)); } }, { passive: false });
+  for (const id of ["zShow", "zBlink", "zNear"]) $("#" + id).onchange = zDraw;
+  $("#zNuc").onchange = () => zSlice(Z.z);
+  $("#zZoom").oninput = e => { $("#zWrap").style.width = 100 * e.target.value + "%"; $("#zImg").classList.toggle("pixels", e.target.value >= 3); };
+  $("#zBright").oninput = e => $("#zImg").style.filter = `brightness(${e.target.value})`;
+  $("#zThr").onchange = e => { const v = parseFloat(e.target.value); if (v > 0) setThreshold(Z.data.key, v); };
+  $("#zAuto").onclick = () => setThreshold(Z.data.key, null);
+  zPlotEvents(); fillGenes(); zLoad();
+}
+async function zLoad() {
+  if (Z.gene === null) return;
+  const me = ++Z.asked;
+  try {
+    const d = await api(`/api/zcheck?v=${STATE.version}&region=${Z.area}&channel=${Z.gene}`);
+    if (me !== Z.asked) return;
+    Z.data = d;
+    $("#zSlider").max = d.slices; $("#zDots").setAttribute("viewBox", `0 0 ${d.w} ${d.h}`);
+    $("#zUsed").textContent = `${d.slices} slices. The flat image of step 2 uses ${d.used.map(([a, b]) => a === b ? `slice ${a}` : `slices ${a} to ${b}`).join(", ")}.` +
+      (d.scale > 1 ? ` This area is large, so it is shown ${d.scale} times smaller; each pixel shows the brightest of ${d.scale} x ${d.scale}.` : "");
+    zSlice(Z.z && Z.z <= d.slices ? Z.z : Math.round((d.used[0][0] + d.used[0][1]) / 2));
+  } catch (e) { oops(e); }
+}
+function zSlice(z) {
+  const d = Z.data; if (!d) return;
+  Z.z = Math.min(Math.max(z, 1), d.slices);
+  $("#zSlider").value = Z.z; $("#zNum").textContent = `${Z.z} of ${d.slices}`;
+  const src = k => `/api/zslice?v=${STATE.version}&region=${Z.area}&channel=${Z.gene}&z=${k - 1}&nuclei=${$("#zNuc").checked ? 1 : 0}`;
+  $("#zImg").src = src(Z.z);
+  for (const k of [Z.z - 1, Z.z + 1]) if (k >= 1 && k <= d.slices) new Image().src = src(k);    // the next slices are ready sooner
+  zDraw();
+}
+function zCounted() {                           // the dots that are counted at the threshold on the page
+  const d = Z.data, t = zThreshold(), D = d.dots, out = [];
+  for (let i = 0; i < D.h.length; i++) if (D.h[i] > t && !(d.removing && D.glow[i])) out.push(i);
+  return out;
+}
+function zDraw() {
+  const d = Z.data; if (!d || !$("#zDots")) return;
+  const D = d.dots, t = zThreshold(), counted = zCounted(), r = 5;
+  const near = $("#zNear").checked, ring = i => `M${D.x[i] - r},${D.y[i]}a${r},${r} 0 1,0 ${2 * r},0a${r},${r} 0 1,0 ${-2 * r},0`;
+  const show = counted.filter(i => !near || !D.s[i] || Math.abs(D.s[i] - Z.z) <= 1);
+  const svg = $("#zDots");
+  svg.classList.toggle("blink", $("#zBlink").checked); svg.style.display = $("#zShow").checked ? "" : "none";
+  svg.innerHTML = `<path d="${show.filter(i => D.cell[i] > 0).map(ring).join("")}" stroke="${d.color}" />` +
+    `<path d="${show.filter(i => D.cell[i] <= 0).map(ring).join("")}" stroke="#c8d2dc" stroke-dasharray="2 2" />`;
+  // the numbers at this threshold
+  const per = new Map(); for (const i of counted) if (D.cell[i] > 0) per.set(D.cell[i], (per.get(D.cell[i]) || 0) + 1);
+  const cells = d.cells.length, pos = d.cells.filter(c => (per.get(c) || 0) >= d.need).length, inside = counted.filter(i => D.cell[i] > 0).length;
+  const mine = VALUES.thresholds[d.key] !== undefined;
+  $("#zThr").value = Math.round(t * 10) / 10;
+  $("#zHow").textContent = mine ? `Your threshold. The automatic one is ${d.auto.toFixed(1)} (from the ${d.how}).` : `Automatic, from the ${d.how}.`;
+  $("#zCount").innerHTML = note(["info", `${d.area}, ${d.gene}, threshold ${t.toFixed(1)}${mine ? " (yours)" : " (automatic)"}: ${counted.length} dots are counted (${inside} inside cells, ${counted.length - inside} outside, dashed grey circles). ` +
+    `${pos} of ${cells} cells have at least ${d.need} dots and are positive (${cells ? Math.round(100 * pos / cells) : 0}%).` +
+    (near ? ` Circles shown in this slice: ${show.length}.` : "") +
+    (Math.abs(t - d.threshold) > 1e-6 ? ` Not calculated yet: the results below still use ${d.threshold.toFixed(1)}. Press Reload all results.` : "")]);
+  zPlot(); zExplain(d);
+}
+function zExplain(d) {                          // how the threshold of this gene is chosen, with this gene's numbers
+  const S = STATE.settings, control = d.curve.lines.length > 1 ? d.curve.lines[1] : d.control ? d.curve.lines[0] : null;
+  const allowed = control ? Math.floor(S.nc_dots * control.cells) : 0, f = v => v.toFixed(1);
+  const auto = d.how.startsWith("negative") || d.how === "your value" && control
+    ? `<p><b>2. The automatic threshold comes from the negative control.</b> The control was imaged with the same dye but has no probe, so every spot in it is background.
+        The app takes the spots inside the cells of the control and sorts them from strong to weak. The control has ${control.cells} cells, and <i>False dots allowed in the negative control</i>
+        is ${S.nc_dots} per cell, so ${allowed} spots may pass. The threshold is the strength of spot number ${allowed + 1}: only the ${allowed} strongest control spots are above it.
+        On the plot this is where the grey line crosses the dashed line (the lower circle). The same threshold is then used for ${esc(d.gene)} in ${d.control ? "this control" : "your slide"}, because it has the same dye.
+        If the control has ${allowed} spots or fewer, the threshold is 3 x the noise instead.</p>`
+    : `<p><b>2. There is no negative control for this dye</b>, so the automatic threshold is <i>Threshold when there is no negative control</i> (${S.noise_k}) x the noise of ${esc(d.gene)}.
+        This is only a guess: check the circles by eye.</p>`;
+  $("#zWhy").innerHTML = `<h3>How the threshold is chosen</h3>
+    <p><b>1. Candidate spots.</b> The LoG filter runs on the flat image of step 2 (on each image before stitching, so a seam can never look like a dot).
+      Every pixel that is the strongest in its 5 x 5 pixel neighbourhood, and stronger than 3 x the noise, is a candidate spot. Its strength is the LoG value: the x-axis of the plot.
+      The noise is the typical random variation of the LoG image inside the cells (a robust standard deviation: 1.4826 x the median distance from the median), so a few bright dots do not change it.
+      ${S.edge_on ? "Because <i>Ignore the edges of bright blobs</i> is on, candidates next to a stronger bright object are removed first." : ""}</p>
+    ${auto}
+    ${d.how === "your value" ? `<p><b>You typed your own threshold (${f(d.threshold)})</b> in the last run. It replaces the automatic one (${f(d.auto)}) for this gene only.</p>` : ""}
+    <p><b>3. Counting.</b> A candidate stronger than the threshold is a dot.${S.af_on ? ` A dot at the same place as a dot of another gene colour (within ${S.af_radius} pixels) is glowing debris and is removed, because a real HCR dot has one colour.` : ""}
+      A cell is positive for ${esc(d.gene)} if it has at least ${d.need} dots.</p>
+    <p><b>4. Checking.</b> After every run, step 4 tests lower thresholds and shows a red alert if real dots are probably being treated as background.
+      Here you can test any threshold yourself: click on the plot, look at the circles in several slices, and compare with the negative control.</p>`;
+}
+const ZP = { L: 58, R: 14, T: 14, B: 64, W: 640, H: 322 };
+function zAxes() {
+  const c = Z.data.curve, t = c.t, ymax = Math.max(1, ...c.lines.flatMap(l => l.y)) * 1.5, ymin = 0.01;
+  const lx0 = Math.log(t[0]), lx1 = Math.log(t[t.length - 1]), ly0 = Math.log(ymin), ly1 = Math.log(ymax);
+  const X = v => ZP.L + (Math.log(v) - lx0) / (lx1 - lx0) * (ZP.W - ZP.L - ZP.R);
+  const Y = v => ZP.H - ZP.B - (Math.log(Math.max(v, ymin)) - ly0) / (ly1 - ly0) * (ZP.H - ZP.T - ZP.B);
+  const inv = px => Math.exp(lx0 + (px - ZP.L) / (ZP.W - ZP.L - ZP.R) * (lx1 - lx0));
+  return { X, Y, inv, ymin, ymax, t };
+}
+function zPlot() {
+  const d = Z.data, c = d.curve, { X, Y, ymin, ymax, t } = zAxes(), now = zThreshold();
+  const ticks = (lo, hi) => { const o = []; for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) for (const m of [1, 2, 5]) { const v = m * 10 ** e; if (v >= lo && v <= hi) o.push(v); } return o; };
+  const fmt = v => v >= 1 ? String(+v.toFixed(0)) : String(+v.toPrecision(1));
+  let g = `<rect x="${ZP.L}" y="${ZP.T}" width="${ZP.W - ZP.L - ZP.R}" height="${ZP.H - ZP.T - ZP.B}" class="zp-bg"/>`;
+  for (const v of ticks(t[0], t[t.length - 1])) g += `<line x1="${X(v)}" x2="${X(v)}" y1="${ZP.T}" y2="${ZP.H - ZP.B}" class="zp-grid"/><text x="${X(v)}" y="${ZP.H - ZP.B + 15}" text-anchor="middle">${fmt(v)}</text>`;
+  for (let e = Math.ceil(Math.log10(ymin)), v = 10 ** e; v <= ymax; e++, v = 10 ** e) g += `<line x1="${ZP.L}" x2="${ZP.W - ZP.R}" y1="${Y(v)}" y2="${Y(v)}" class="zp-grid"/><text x="${ZP.L - 6}" y="${Y(v) + 4}" text-anchor="end">${fmt(v)}</text>`;
+  g += `<text x="${(ZP.L + ZP.W - ZP.R) / 2}" y="${ZP.H - ZP.B + 32}" text-anchor="middle" class="zp-label">Dot threshold (LoG strength)</text>`;
+  g += `<text transform="translate(14 ${(ZP.T + ZP.H - ZP.B) / 2}) rotate(-90)" text-anchor="middle" class="zp-label">Dots per cell</text>`;
+  if (c.allowed) g += `<line x1="${ZP.L}" x2="${ZP.W - ZP.R}" y1="${Y(c.allowed)}" y2="${Y(c.allowed)}" class="zp-allowed"/><text x="${ZP.W - ZP.R - 4}" y="${Y(c.allowed) - 5}" text-anchor="end" class="zp-small">allowed in the control: ${c.allowed} per cell</text>`;
+  c.lines.forEach((l, k) => {
+    g += `<polyline points="${t.map((v, i) => `${X(v).toFixed(1)},${Y(l.y[i]).toFixed(1)}`).join(" ")}" fill="none" stroke="${l.color}" stroke-width="2.2"/>`;
+    const lx = ZP.L + k * 290, ly = ZP.H - 8;     // the legend, under the plot
+    g += `<line x1="${lx}" x2="${lx + 18}" y1="${ly - 4}" y2="${ly - 4}" stroke="${l.color}" stroke-width="3"/><text x="${lx + 23}" y="${ly}" class="zp-small">${esc(l.name)}</text>`;
+  });
+  for (const l of c.lines) g += `<circle cx="${X(c.auto)}" cy="${Y(l.at_auto)}" r="8" class="zp-auto"/>`;     // the automatic threshold
+  g += `<text x="${X(c.auto) + 11}" y="${Y(Math.max(...c.lines.map(l => l.at_auto))) - 8}" class="zp-small zp-strong">automatic ${c.auto.toFixed(1)}</text>`;
+  const x = X(Math.min(Math.max(now, t[0]), t[t.length - 1]));
+  g += `<line x1="${x}" x2="${x}" y1="${ZP.T}" y2="${ZP.H - ZP.B}" stroke="${d.color}" stroke-width="2"/><text x="${x + 4}" y="${ZP.H - ZP.B - 6}" class="zp-small zp-strong">now ${now.toFixed(1)}</text>`;
+  $("#zPlot").innerHTML = g;
+}
+function zPlotEvents() {
+  const svg = $("#zPlot"); let down = false;
+  const pick = e => {
+    const b = svg.getBoundingClientRect(), px = (e.clientX - b.left) * ZP.W / b.width;
+    if (px < ZP.L || px > ZP.W - ZP.R) return;
+    const v = zAxes().inv(px); setThreshold(Z.data.key, Math.round(v * 10) / 10);
+  };
+  svg.onpointerdown = e => { if (!Z.data) return; down = true; svg.setPointerCapture(e.pointerId); pick(e); };
+  svg.onpointermove = e => { if (down) pick(e); };
+  svg.onpointerup = svg.onpointercancel = () => { down = false; };
+}
+// ------------------------------------------------------------------ step 6: Spearman correlation of two genes
+const C = { panel: null, a: null, b: null, which: "both", area: null, asked: 0 };
+function corrHtml() {
+  return `<h3 style="margin-top:1.4rem">Do two genes go up and down together? (Spearman correlation)</h3>
+    <p class="hint">Each point is a cell: its dots of gene A and of gene B. Bigger points are several cells with the same numbers. Spearman's &rho; compares the ranks:
+      +1 means more A always comes with more B, &minus;1 means more A comes with less B, 0 means no link. Choosing only cells positive for both genes leaves out the cells without one of them, so &rho; is then about the amount of each gene, not about whether the genes are present.</p>
+    <div class="row corr-pick"><label>Panel <select id="cPanel"></select></label><label>Gene A <select id="cA"></select></label><label>Gene B <select id="cB"></select></label>
+      <label>Cells <select id="cWhich"><option value="both">positive for both genes</option><option value="either">positive for A or B</option><option value="all">all cells</option></select></label>
+      <label>Picture of <select id="cArea"></select></label></div>
+    <div class="corr"><div><svg id="cPlot" viewBox="0 0 420 380" role="img" aria-label="Dots of gene A and gene B in each cell"></svg><div id="cStat"></div></div>
+      <figure class="corr-img"><img id="cImg" alt="The chosen cells, outlined by what they express"><figcaption id="cLegend"></figcaption></figure></div>`;
+}
+function corr() {
+  if (!$("#cPanel")) return;
+  const panels = [...new Set(STATE.genes.filter(g => !g.control).map(g => g.panel))].filter(p => STATE.genes.filter(g => g.panel === p).length > 1);
+  if (!panels.length) { $("#cPanel").closest(".row").outerHTML = note(["info", "This needs a panel with at least two genes."]); $(".corr").hidden = true; return; }
+  if (!panels.includes(C.panel)) C.panel = panels[0];
+  const genes = () => STATE.genes.filter(g => g.panel === C.panel).map(g => g.gene);
+  const fill = () => {
+    const G = genes();
+    if (!G.includes(C.a)) C.a = G[0];
+    if (!G.includes(C.b) || C.b === C.a) C.b = G.find(x => x !== C.a);
+    $("#cA").innerHTML = G.map(x => `<option ${x === C.a ? "selected" : ""}>${esc(x)}</option>`).join("");
+    $("#cB").innerHTML = G.filter(x => x !== C.a).map(x => `<option ${x === C.b ? "selected" : ""}>${esc(x)}</option>`).join("");
+  };
+  $("#cPanel").innerHTML = panels.map(p => `<option ${p === C.panel ? "selected" : ""}>${esc(p)}</option>`).join("");
+  $("#cWhich").value = C.which;
+  $("#cPanel").onchange = e => { C.panel = e.target.value; C.area = null; fill(); corrLoad(); };
+  $("#cA").onchange = e => { C.a = e.target.value; fill(); corrLoad(); };
+  $("#cB").onchange = e => { C.b = e.target.value; corrLoad(); };
+  $("#cWhich").onchange = e => { C.which = e.target.value; corrLoad(); };
+  $("#cArea").onchange = e => { C.area = +e.target.value; corrImage(); };
+  fill(); corrLoad();
+}
+async function corrLoad() {
+  const me = ++C.asked;
+  try {
+    const d = await api(`/api/corr?v=${STATE.version}&panel=${encodeURIComponent(C.panel)}&a=${encodeURIComponent(C.a)}&b=${encodeURIComponent(C.b)}&which=${C.which}`);
+    if (me !== C.asked) return;
+    C.data = d;
+    if (!d.areas.some(r => r.i === C.area)) C.area = d.areas[0]?.i ?? null;
+    $("#cArea").innerHTML = d.areas.map(r => `<option value="${r.i}" ${r.i === C.area ? "selected" : ""}>${esc(r.name)}</option>`).join("");
+    corrPlot(d); corrImage();
+    const p = d.p === null ? "" : d.p < 0.001 ? "p < 0.001" : `p = ${d.p.toFixed(3)}`;
+    $("#cStat").innerHTML = d.rho === null ? note(["warn", d.why]) :
+      note(["info", `Spearman's ρ = ${d.rho.toFixed(2)} (${p}), from ${d.n} of ${d.cells} cells (${d.which_text}). ` +
+        `A cell is positive with at least ${d.need_a} dots of ${d.a} or ${d.need_b} dots of ${d.b}.` + (d.n < 10 ? " With so few cells, the value is very uncertain." : "")]);
+  } catch (e) { oops(e); }
+}
+function corrImage() {
+  if (C.area === null || !C.data) return;
+  const d = C.data, sw = c => `<span class="dot" style="background:${c};box-shadow:0 0 0 1px #8c99a6"></span>`;
+  $("#cImg").src = `/api/corrimg?v=${STATE.version}&region=${C.area}&a=${encodeURIComponent(d.a)}&b=${encodeURIComponent(d.b)}&which=${d.which}`;
+  $("#cLegend").innerHTML = `${esc(d.a)} and ${esc(d.b)} together, nuclei dim blue. Outlines show the chosen cells: ${sw("#fff")}both genes ${sw(d.color_a)}only ${esc(d.a)} ${sw(d.color_b)}only ${esc(d.b)}` +
+    (d.which === "all" ? ` ${sw("#8c99a6")}neither` : "") + ". Click the picture to see it bigger.";
+}
+function corrPlot(d) {
+  const L = 52, R = 14, T = 14, B = 44, W = 420, H = 380;
+  const mx = Math.max(1, ...d.points.map(q => q.x)), my = Math.max(1, ...d.points.map(q => q.y));
+  const X = v => L + v / (mx * 1.08) * (W - L - R), Y = v => H - B - v / (my * 1.08) * (H - T - B);
+  const step = m => { const raw = m / 5, e = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 5, 10].map(k => k * e).find(k => k >= raw); };
+  const col = { both: "#ffffff", a: d.color_a, b: d.color_b, none: "#8c99a6" };
+  let g = `<rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" class="cp-bg"/>`;
+  for (let v = 0; v <= mx * 1.08; v += step(mx)) g += `<line x1="${X(v)}" x2="${X(v)}" y1="${T}" y2="${H - B}" class="cp-grid"/><text x="${X(v)}" y="${H - B + 15}" text-anchor="middle">${v}</text>`;
+  for (let v = 0; v <= my * 1.08; v += step(my)) g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="cp-grid"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  g += `<line x1="${X(d.need_a)}" x2="${X(d.need_a)}" y1="${T}" y2="${H - B}" class="cp-need"/><line x1="${L}" x2="${W - R}" y1="${Y(d.need_b)}" y2="${Y(d.need_b)}" class="cp-need"/>`;
+  for (const q of d.points) g += `<circle cx="${X(q.x)}" cy="${Y(q.y)}" r="${3.5 + 3 * Math.sqrt(q.n - 1)}" fill="${col[q.kind]}" class="cp-pt"><title>${q.n} cell(s): ${q.x} dots ${esc(d.a)}, ${q.y} dots ${esc(d.b)}</title></circle>`;
+  g += `<text x="${(L + W - R) / 2}" y="${H - 8}" text-anchor="middle" class="cp-label">Dots of ${esc(d.a)} per cell</text>`;
+  g += `<text transform="translate(14 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle" class="cp-label">Dots of ${esc(d.b)} per cell</text>`;
+  if (d.rho !== null) g += `<text x="${L + 8}" y="${T + 18}" class="cp-label cp-in">&#961; = ${d.rho.toFixed(2)}, n = ${d.n}</text>`;
+  $("#cPlot").innerHTML = g;
 }
 function viewer() {
   const view = $("#view"), stack = $("#stack"), tip = $("#tip");
@@ -370,7 +610,7 @@ function viewer() {
 
 // ------------------------------------------------------------------ start
 function drawGuide() {
-  $("#guideBody").innerHTML = SETUP.steps.map(([id, t], n) => `<details><summary>Step ${n + 1}. ${t}</summary><div class="table-wrap"><table>
+  $("#guideBody").innerHTML = SETUP.steps.map(([id, t], n) => !SETUP.params.some(p => p.step === id) ? "" : `<details><summary>Step ${n + 1}. ${t}</summary><div class="table-wrap"><table>
     <tr><th>Setting</th><th>Default</th><th>What it does</th><th>If you raise it</th><th>If you lower it</th></tr>${SETUP.params.filter(p => p.step === id).map(p => {
     const d = p.kind === "bool" ? (p.default ? "on" : "off") : p.kind === "gene" ? "all except the first colour" : p.kind === "choice" ? p.options.find(o => o[0] === p.default)[1] : `${p.default} ${p.unit}`;
     return `<tr><td><b>${esc(p.name)}</b> ${p.threshold ? '<span class="tag">threshold</span>' : ""}</td><td>${esc(d)}</td><td>${esc(p.what)}</td><td>${esc(p.up)}</td><td>${esc(p.down)}</td></tr>`;

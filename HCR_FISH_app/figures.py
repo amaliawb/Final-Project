@@ -2,6 +2,7 @@
 import io
 
 import numpy as np
+import pandas as pd
 from matplotlib import colormaps, rcParams
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.collections import LineCollection
@@ -11,6 +12,7 @@ from matplotlib.patches import Patch, Rectangle
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 from PIL import Image
 from scipy import ndimage as ndi
+from scipy import stats
 from skimage import measure, segmentation
 
 rcParams.update({"font.family": "sans-serif", "font.sans-serif": ["Segoe UI", "DejaVu Sans"], "pdf.fonttype": 42,
@@ -770,4 +772,179 @@ class Painter:
             im = self.layer(r, c)
         out = io.BytesIO()
         Image.fromarray((np.clip(im, 0, 1) * 255).astype(np.uint8)).save(out, "PNG", compress_level=1)
+        return out.getvalue()
+
+    # ------------------------------------------------------------------ step 5: the Z-stack and the dot threshold
+    ZVIEW = 1600                                        # longest side of a slice on the page, in pixels
+
+    def zscale(self, r):
+        """Big areas are shown smaller: every `f` x `f` pixels become one (their brightest, so that dots stay visible)."""
+        return max(1, int(np.ceil(max(r["shape"]) / self.ZVIEW)))
+
+    def zslices(self, r):
+        return min(len(self.P.tiles[t]["raw"]) for t in r["tiles"])
+
+    def _gene(self, r, channel):
+        c = next((c for c in r["panel"]["genes"] if c["index"] == channel), None)
+        if c is None:                                   # not a gene of this area
+            raise KeyError(channel)
+        return c
+
+    def zcheck(self, i, channel):
+        """What the page needs for one area and one gene: the size of the stack, every candidate dot and the threshold
+        curve. The page draws the circles and the plot itself, so that a new threshold is shown at once."""
+        P, r = self.P, self.P.regions[i]
+        c, g, f = self._gene(r, channel), r["panel"], self.zscale(r)
+        k, th = P.key(g, c), P.thresholds[P.key(g, c)]
+        cand = P.candidates
+        mine = cand[(cand.region == i) & (cand.channel == channel)]
+        table = P.region_tables[i]
+        used = sorted({(int(t["z"][0]) + 1, int(t["z"][1])) for t in (P.tiles[q] for q in r["tiles"])})
+        H, W = r["shape"]
+        return dict(
+            key=k, gene=c["label"], color=c["color"], panel=g["name"], area=r["name"], control=g["control"],
+            slices=self.zslices(r), used=[list(u) for u in used], scale=f, h=-(-H // f), w=-(-W // f),
+            # exact values (not rounded): the automatic threshold is the strength of one spot, which must stay below it
+            threshold=float(th["value"]), auto=float(th["auto"]), how=th["how"], need=P.need(g, c),
+            removing=bool(P.removing),
+            dots=dict(y=((mine.y + 0.5) / f).round(2).tolist(), x=((mine.x + 0.5) / f).round(2).tolist(),
+                      h=mine.height.astype(float).tolist(), s=mine.slice.astype(int).tolist(),
+                      cell=mine.cell.astype(int).tolist(), glow=mine.glow.astype(bool).tolist()),
+            cells=table.cell[table.counted].astype(int).tolist(), curve=self.threshold_curve(g, c))
+
+    def threshold_curve(self, g, c):
+        """Dots per cell at every threshold, for the slide and for its negative control.
+
+        The control line counts every spot inside cells, as the automatic threshold does: it is the threshold at
+        which the control has the allowed number of spots per cell. The slide line counts the dots that are counted.
+        """
+        P, cand = self.P, self.P.candidates
+
+        def line(panel, gene, counted, name, color):
+            h = cand[(cand.panel == panel["name"]) & (cand.gene == gene["label"]) & (cand.cell > 0)]
+            if counted and P.removing:
+                h = h[~h.glow]
+            cells = max(sum(len(q["table"]) for r, q in zip(P.regions, P.cells) if r["panel"] is panel), 1)
+            return dict(name=name, color=color, h=np.sort(h.height.values), cells=cells)
+
+        partner = P.control_channel(c)
+        if g["control"]:
+            lines = [line(g, c, False, f"{g['name']} {c['label']}: every spot", "#7a8a99")]
+        else:
+            lines = [line(g, c, True, f"{g['name']} {c['label']}: counted dots", c["color"])]
+            if partner:
+                lines.append(line(*partner, False, "Negative control: every spot", "#7a8a99"))
+        auto = float(P.thresholds[P.key(g, c)]["auto"])
+        every = np.concatenate([q["h"] for q in lines])
+        every = every[every > 0]
+        lo, hi = (every.min(), every.max()) if len(every) else (auto / 3, auto * 3)
+        lo, hi = min(lo, auto) * 0.9, max(hi, auto) * 1.1
+        t = np.geomspace(lo, hi, 120)
+        above = lambda h, x: len(h) - np.searchsorted(h, x, side="right")     # how many are stronger than x
+        return dict(t=t.round(3).tolist(), auto=auto,
+                    allowed=float(self.p["nc_dots"]) if (partner or g["control"]) else None,
+                    lines=[dict(name=q["name"], color=q["color"], cells=q["cells"],
+                                y=(above(q["h"], t) / q["cells"]).round(4).tolist(),
+                                at_auto=round(float(above(q["h"], np.array([auto]))[0] / q["cells"]), 4)) for q in lines])
+
+    def _plane(self, r, z, ch, f):
+        im = self.P.mosaic(r, [np.asarray(self.P.tiles[t]["raw"][z, ch], np.float32) for t in r["tiles"]])
+        H, W = im.shape
+        pad = np.zeros((-(-H // f) * f, -(-W // f) * f), np.float32)
+        pad[:H, :W] = im
+        return pad.reshape(pad.shape[0] // f, f, pad.shape[1] // f, f).max((1, 3))
+
+    def _zlimits(self, i, ch):
+        """Black and white for a channel, from its flattened picture: the same for every slice, so slices can be compared."""
+        key = ("z", i, ch)
+        if key not in self._limits:
+            r = self.P.regions[i]
+            v = r["flat"][ch][r["owner"] >= 0]
+            lo, hi = np.percentile(v, [1, 99.9]) if v.size else (0.0, 1.0)
+            self._limits[key] = (float(lo), float(max(hi, lo + 1e-6)))
+        return self._limits[key]
+
+    def zslice(self, i, channel, z, nuclei=False):
+        """One slice of the stack (z counts from 0), as PNG: the gene in grey, and the nuclei in blue if asked."""
+        r = self.P.regions[i]
+        self._gene(r, channel)
+        if not 0 <= z < self.zslices(r):
+            raise KeyError(z)
+        f = self.zscale(r)
+        lo, hi = self._zlimits(i, channel)
+        grey = np.clip((self._plane(r, z, channel, f) - lo) / (hi - lo), 0, 1)
+        rgb = np.repeat(grey[..., None], 3, axis=2)
+        if nuclei:
+            n = r["panel"]["nuclei"]
+            lo, hi = self._zlimits(i, n)
+            rgb[..., 2] = np.maximum(rgb[..., 2], 0.7 * np.clip((self._plane(r, z, n, f) - lo) / (hi - lo), 0, 1))
+        out = io.BytesIO()
+        Image.fromarray((rgb * 255).astype(np.uint8)).save(out, "PNG", compress_level=1)
+        return out.getvalue()
+
+    # ------------------------------------------------------------------ step 6: Spearman correlation of two genes
+    WHICH = {"both": "cells positive for both genes", "either": "cells positive for at least one of the two genes",
+             "all": "all cells"}
+
+    def _pair(self, panel, a, b, which):
+        P = self.P
+        if panel not in P.panels or which not in self.WHICH:
+            raise KeyError(panel)
+        g = P.panels[panel]
+        A, B = (next((c for c in g["genes"] if c["label"] == x), None) for x in (a, b))
+        if A is None or B is None:
+            raise KeyError(a if A is None else b)
+        if A is B:
+            raise ValueError("Choose two different genes.")
+        return g, A, B
+
+    def _classes(self, t, g, A, B, which):
+        """For every counted cell: is it positive for A, for B? And is it one of the chosen cells?"""
+        t = t[t.counted]
+        x, y = t[f"dots {A['label']}"].astype(int), t[f"dots {B['label']}"].astype(int)
+        pa, pb = x >= self.P.need(g, A), y >= self.P.need(g, B)
+        keep = {"both": pa & pb, "either": pa | pb, "all": pa | ~pa}[which]
+        return t, x, y, pa, pb, keep
+
+    def correlation(self, panel, a, b, which="both"):
+        """Spearman's rank correlation between the dots of two genes per cell, in the chosen cells of one panel."""
+        P = self.P
+        g, A, B = self._pair(panel, a, b, which)
+        t, x, y, pa, pb, keep = self._classes(P.per_panel[panel], g, A, B, which)
+        xs, ys = x[keep], y[keep]
+        rho = pv = None
+        if len(xs) < 3:
+            why = f"Only {len(xs)} cell(s) of this kind, so the correlation cannot be calculated (at least 3 are needed)."
+        elif xs.nunique() < 2 or ys.nunique() < 2:
+            why = "One gene has the same number of dots in every chosen cell, so the correlation cannot be calculated."
+        else:
+            res = stats.spearmanr(xs, ys)
+            rho, pv, why = float(res.statistic), float(res.pvalue), None
+        kind = np.where(pa & pb, "both", np.where(pa, "a", np.where(pb, "b", "none")))[keep.values]
+        pts = pd.DataFrame(dict(x=xs.values, y=ys.values, kind=kind)).groupby(["x", "y", "kind"]).size().reset_index(name="n")
+        return dict(panel=panel, a=A["label"], b=B["label"], color_a=A["color"], color_b=B["color"],
+                    need_a=P.need(g, A), need_b=P.need(g, B), which=which, which_text=self.WHICH[which],
+                    n=int(len(xs)), cells=int(len(t)), rho=rho, p=pv, why=why,
+                    points=pts.astype({"x": int, "y": int, "n": int}).to_dict("records"),
+                    areas=[dict(i=i, name=r["name"]) for i, r in enumerate(P.regions) if r["panel"] is g])
+
+    def correlation_image(self, i, a, b, which="both"):
+        """The area with both genes, and an outline around every chosen cell, coloured by what it expresses."""
+        P, r = self.P, self.P.regions[i]
+        g, A, B = self._pair(r["panel"]["name"], a, b, which)
+        t, x, y, pa, pb, keep = self._classes(P.region_tables[i], g, A, B, which)
+        im = self.composite(r, genes=[A, B])
+        lab = P.cells[i]["cell"]
+        for ids, color in ((t.cell[keep & pa & pb], (1.0, 1.0, 1.0)), (t.cell[keep & pa & ~pb], to_rgb(A["color"])),
+                           (t.cell[keep & pb & ~pa], to_rgb(B["color"])), (t.cell[keep & ~pa & ~pb], (0.55, 0.6, 0.65))):
+            if len(ids):
+                edge = segmentation.find_boundaries(np.where(np.isin(lab, ids.values), lab, 0), mode="inner")
+                im[ndi.binary_dilation(edge)] = color
+        f = self.zscale(r)
+        H, W, _ = im.shape
+        pad = np.zeros((-(-H // f) * f, -(-W // f) * f, 3), np.float32)
+        pad[:H, :W] = im
+        small = pad.reshape(pad.shape[0] // f, f, pad.shape[1] // f, f, 3).max((1, 3))
+        out = io.BytesIO()
+        Image.fromarray((np.clip(small, 0, 1) * 255).astype(np.uint8)).save(out, "PNG", compress_level=1)
         return out.getvalue()

@@ -485,6 +485,94 @@ class Layer(Base):
         self.finish(images[key])
 
 
+class ZCheck(Base):
+    """Step 5: the candidate dots and the threshold curve of one area and one gene (the page draws them)."""
+    async def get(self):
+        if not self.check_ready():
+            return
+        try:
+            i, channel = int(self.get_argument("region")), int(self.get_argument("channel"))
+        except ValueError:
+            return self.fail("Unknown area or gene.")
+        if not 0 <= i < len(APP.project.regions):
+            return self.fail("Unknown area.", 404)
+        painter = APP.painter
+        try:
+            self.send(await self.work(lambda: painter.zcheck(i, channel)))
+        except KeyError:
+            self.fail("This gene is not in this area.", 404)
+
+
+class ZSlice(Base):
+    """Step 5: one slice of the Z-stack as a picture."""
+    async def get(self):
+        if not self.check_ready():
+            return
+        try:
+            i, channel, z = (int(self.get_argument(k)) for k in ("region", "channel", "z"))
+            nuclei = self.get_argument("nuclei", "0") == "1"
+        except ValueError:
+            return self.fail("Unknown slice.")
+        if not 0 <= i < len(APP.project.regions):
+            return self.fail("Unknown area.", 404)
+        key, images, painter = ("zslice", i, channel, z, nuclei), APP.images, APP.painter     # see Figure
+
+        def draw():
+            if self.get_argument("v", str(APP.version)) != str(APP.version) or APP.painter is not painter:
+                raise KeyError(z)
+            return painter.zslice(i, channel, z, nuclei)
+        try:
+            if key not in images:
+                images[key] = await self.work(draw)
+        except KeyError:                                # an old version, another gene, or a slice that does not exist
+            return self.fail("This slice does not exist.", 404)
+        self.set_header("Content-Type", "image/png")
+        self.finish(images[key])
+
+
+class Correlation(Base):
+    """Step 6: Spearman correlation between two genes of a panel (JSON), and the picture of the chosen cells (PNG)."""
+    async def get(self):
+        if not self.check_ready():
+            return
+        panel, a, b, which = (self.get_argument(k, "") for k in ("panel", "a", "b", "which"))
+        painter = APP.painter
+        try:
+            self.send(await self.work(lambda: painter.correlation(panel, a, b, which or "both")))
+        except KeyError:
+            self.fail("This panel or gene does not exist.", 404)
+        except ValueError as e:
+            self.fail(str(e))
+
+
+class CorrelationImage(Base):
+    async def get(self):
+        if not self.check_ready():
+            return
+        try:
+            i = int(self.get_argument("region"))
+        except ValueError:
+            return self.fail("Unknown area.")
+        if not 0 <= i < len(APP.project.regions):
+            return self.fail("Unknown area.", 404)
+        a, b, which = (self.get_argument(k, "") for k in ("a", "b", "which"))
+        key, images, painter = ("corr", i, a, b, which), APP.images, APP.painter       # see Figure
+
+        def draw():
+            if self.get_argument("v", str(APP.version)) != str(APP.version) or APP.painter is not painter:
+                raise KeyError(a)
+            return painter.correlation_image(i, a, b, which or "both")
+        try:
+            if key not in images:
+                images[key] = await self.work(draw)
+        except KeyError:
+            return self.fail("This picture does not exist any more.", 404)
+        except ValueError as e:
+            return self.fail(str(e))
+        self.set_header("Content-Type", "image/png")
+        self.finish(images[key])
+
+
 class Cell(Base):
     """What is in the cell under the mouse?"""
     def get(self):
@@ -544,7 +632,8 @@ def make_app():
     return tornado.web.Application([
         (r"/", Home), (r"/api/setup", Setup), (r"/api/pick", Pick), (r"/api/scan", Scan),
         (r"/api/upload", Upload), (r"/api/run", Run), (r"/api/stop", Stop), (r"/api/status", Status), (r"/api/state", State),
-        (r"/api/fig", Figure), (r"/api/layer", Layer), (r"/api/cell", Cell), (r"/api/excel", Excel), (r"/api/export", Export),
+        (r"/api/fig", Figure), (r"/api/layer", Layer), (r"/api/zcheck", ZCheck), (r"/api/zslice", ZSlice),
+        (r"/api/corr", Correlation), (r"/api/corrimg", CorrelationImage), (r"/api/cell", Cell), (r"/api/excel", Excel), (r"/api/export", Export),
         (r"/static/(.*)", tornado.web.StaticFileHandler, dict(path=str(HERE / "static")))])
 
 
